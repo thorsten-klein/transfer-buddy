@@ -7,10 +7,13 @@ function createLinks(options) {
   const CALL_TIMEOUT = 10000;
   const ANSWER_TIMEOUT = 4000; // After the connection is open.
   const JOIN_TIME = 8000; // The other device may still be getting ready.
+  const REACH_TIME = 12000; // After a tap on "Connect", show a problem at the latest now.
+  const OTHER_ROUTE_TIME = 3000; // One route did not find the device. Give the others a bit more time.
   const CODE_TIME = 20000; // The code still works this long for a device that was just linked.
 
   const saved = loadState(STORE) || { address: randomId() + randomId(), links: [] };
-  // Saved: { secret, name, address, isHost, paused }. The rest lives only in this page.
+  // Saved: { secret, name, ownName, renamed, address, isHost, paused }. The rest lives only in this page.
+  // name: shown here. ownName: how the other device calls itself. renamed: the user chose the name.
   const links = [];
   const calls = new Set();
   let home = null; // Station with the lasting address.
@@ -20,7 +23,8 @@ function createLinks(options) {
   function save() {
     saveState(STORE, {
       address: saved.address,
-      links: links.map(({ secret, name, address, isHost, paused }) => ({ secret, name, address, isHost, paused })),
+      links: links.map(({ secret, name, ownName, renamed, address, isHost, paused }) => (
+        { secret, name, ownName, renamed, address, isHost, paused })),
     });
   }
 
@@ -31,12 +35,14 @@ function createLinks(options) {
   // --- Links ---
 
   function addLink(data) {
-    const link = { ...data, conn: null, call: null, timer: 0, retries: 0, idle: false };
+    // wanted: the user tapped "Connect". asking: the user is waiting for the result.
+    const link = { ...data, conn: null, call: null, timer: 0, retries: 0, idle: false, wanted: false, asking: false, askTimer: 0 };
     link.panel = createPanel({
       name: link.name,
       onConnect: () => connect(link),
       onDisconnect: () => disconnect(link),
       onUnlink: () => unlink(link),
+      onRename: (name) => rename(link, name),
     });
     links.push(link);
     showState(link);
@@ -45,11 +51,32 @@ function createLinks(options) {
     return link;
   }
 
-  function freeName(name) {
-    const base = String(name || 'Device').slice(0, 30);
+  function freeName(name, self) {
+    const base = String(name || 'Device').slice(0, NAME_LENGTH);
     let result = base;
-    for (let i = 2; links.some((link) => link.name === result); i++) result = `${base} ${i}`;
+    for (let i = 2; links.some((link) => link !== self && link.name === result); i++) result = `${base} ${i}`;
     return result;
+  }
+
+  // An empty name brings back the device's own name.
+  function rename(link, text) {
+    const name = text.trim();
+    link.renamed = Boolean(name);
+    setName(link, name || link.ownName || link.name);
+  }
+
+  function setName(link, name) {
+    link.name = freeName(name, link);
+    link.panel.setName(link.name);
+    save();
+  }
+
+  // The other device told its own name. A name chosen here stays.
+  function onOwnName(link, name) {
+    if (!name || name === link.ownName) return;
+    link.ownName = String(name).slice(0, NAME_LENGTH);
+    if (link.renamed) save();
+    else setName(link, link.ownName);
   }
 
   function removeLink(link) {
@@ -57,6 +84,7 @@ function createLinks(options) {
     if (index < 0) return;
     links.splice(index, 1);
     stopCalling(link);
+    stopAsking(link);
     link.conn = null;
     link.panel.close();
     save();
@@ -66,6 +94,7 @@ function createLinks(options) {
   function showState(link) {
     let state = 'off';
     if (link.conn) state = 'on';
+    else if (link.asking) state = 'asking';
     else if (!link.paused && !link.idle) state = 'waiting';
     link.panel.setState(state);
   }
@@ -76,10 +105,43 @@ function createLinks(options) {
     link.paused = false;
     link.idle = false;
     link.retries = 0;
+    link.wanted = true;
+    link.asking = true;
+    link.panel.setProblem('');
+    giveUpAfter(link, REACH_TIME, 'no-answer');
     save();
     showState(link);
     if (link.isHost) knock(link, false);
     else callLink(link, false);
+  }
+
+  function giveUpAfter(link, time, reason) {
+    clearTimeout(link.askTimer);
+    link.askTimer = setTimeout(() => showProblem(link, reason), time);
+  }
+
+  function stopAsking(link) {
+    clearTimeout(link.askTimer);
+    link.asking = false;
+  }
+
+  // Tell the user why "Connect" did not work. It still goes on in the background.
+  function showProblem(link, reason) {
+    if (!link.asking) return;
+    stopAsking(link);
+    showState(link);
+    let text = `No answer from ${link.name}. Please open the website in the browser of that device. Is it open already? Then reload it.`;
+    if (!home.isOpen()) text = 'The connection servers are not reachable. Please check the internet connection of this device.';
+    else if (reason === 'not-found') text = `Please open the website in the browser of the device ${link.name}.`;
+    link.panel.setProblem(text);
+  }
+
+  // A server does not know this address. So the page is not open there.
+  function onMissing(address) {
+    [...calls].filter((item) => item.id === address).forEach((item) => item.onNotFound());
+    links.filter((link) => link.asking && link.address === address).forEach((link) => {
+      giveUpAfter(link, home.getPeers().length > 1 ? OTHER_ROUTE_TIME : 0, 'not-found');
+    });
   }
 
   function disconnect(link) {
@@ -99,6 +161,9 @@ function createLinks(options) {
   function attach(link, conn) {
     const old = link.conn;
     stopCalling(link);
+    stopAsking(link);
+    link.wanted = false;
+    link.panel.setProblem('');
     link.conn = conn;
     link.paused = false;
     link.idle = false;
@@ -143,6 +208,8 @@ function createLinks(options) {
     } else if (message.t === 'away') {
       onLost(link);
       conn.close();
+    } else if (message.t === 'name') {
+      onOwnName(link, message.name);
     } else if (message.t === 'unlink') {
       options.onNotice(`${link.name} was unlinked by the other device.`);
       conn.close();
@@ -273,9 +340,10 @@ function createLinks(options) {
     if (link.call && auto) return;
     stopCalling(link);
     if (!home.isOpen()) return; // Goes on as soon as a server answers.
-    link.call = call(link.address, { secret: link.secret, auto }, {
+    link.call = call(link.address, { secret: link.secret, auto: auto && !link.wanted }, {
       onAnswer: (conn, message, setReceiver) => {
         link.call = null;
+        onOwnName(link, message.name);
         connectTo(link, conn, setReceiver);
       },
       onFail: (reason) => {
@@ -285,7 +353,11 @@ function createLinks(options) {
           removeLink(link);
           return;
         }
-        if (reason === 'off') link.idle = true;
+        if (reason === 'off') {
+          link.idle = true;
+          link.panel.setProblem(''); // The page is open there now.
+        }
+        showProblem(link, reason);
         showState(link);
         callLater(link);
       },
@@ -317,7 +389,7 @@ function createLinks(options) {
     if (stopped || !home || !home.isOpen()) return;
     links.filter((link) => !link.conn && !link.paused && !link.idle).forEach((link) => {
       link.retries = 0;
-      if (link.isHost) knock(link, true);
+      if (link.isHost) knock(link, !link.wanted);
       else callLink(link, true);
     });
   }
@@ -362,11 +434,13 @@ function createLinks(options) {
         link = known || addLink({
           secret,
           name: freeName(hi.name),
+          ownName: hi.name,
           address: conn.peer.slice(ID_PREFIX.length),
           isHost: true,
           paused: false,
         });
-        if (!known) options.onLinked();
+        if (known) onOwnName(link, hi.name);
+        else options.onLinked();
       }
       say(conn, { t: 'hello', name: deviceName(), address: saved.address });
       if (isNew) attach(link, conn);
@@ -391,7 +465,7 @@ function createLinks(options) {
       onOpen() {},
       onProblem() {},
       onTaken() {},
-      onNotFound: (missing) => [...calls].filter((item) => item.id === missing).forEach((item) => item.onNotFound()),
+      onNotFound: onMissing,
       ...more,
     });
     return station;
@@ -434,6 +508,7 @@ function createLinks(options) {
           const link = addLink({
             secret,
             name: freeName(message.name),
+            ownName: message.name,
             address: String(message.address),
             isHost: false,
             paused: false,
@@ -457,6 +532,7 @@ function createLinks(options) {
     stopped = true;
     links.forEach((link) => {
       stopCalling(link);
+      stopAsking(link);
       if (link.conn) say(link.conn, { t: 'away' });
       link.conn = null;
       link.panel.lost();
@@ -479,6 +555,8 @@ function createLinks(options) {
     hideCode,
     join,
     stop,
+    // The name of this device changed.
+    sendName: () => links.forEach(({ conn }) => { if (conn) say(conn, { t: 'name', name: deviceName() }); }),
     isCodeOpen: () => Boolean(codeStation && codeStation.isOpen()),
     getAll: () => links,
   };

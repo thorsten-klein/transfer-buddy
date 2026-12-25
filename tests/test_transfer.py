@@ -317,6 +317,101 @@ def test_newest_tab_takes_over(host, open_page):
     expect_connected(guest)
 
 
+# --- Problems when connecting ---
+
+@pytest.mark.parametrize("who", ["host", "guest"])
+@pytest.mark.parametrize("relays_blocked", [True, False])
+def test_connect_tells_to_open_the_other_page(host, open_page, peer_server, who, relays_blocked):
+    peer_server.relays_blocked = relays_blocked
+    guest = pair(host, open_page)
+    page, other = (host, guest) if who == "host" else (guest, host)
+    device = page.locator(".device h2").inner_text()
+    context = other.context
+    other.close()
+    expect(page.locator(".state")).to_contain_text("Not connected")
+    expect(page.locator(".problem")).to_be_hidden()
+    page.locator(".toggle").click()
+    expect(page.locator(".problem")).to_have_text(
+        f"Please open the website in the browser of the device {device}.", timeout=15000)
+    expect(page.locator(".toggle")).to_be_enabled()
+
+    # It connects as soon as the page is open. Then the message goes away.
+    other = context.new_page()
+    other.goto("/")
+    expect_connected(page)
+    expect(page.locator(".problem")).to_be_hidden()
+
+
+@pytest.mark.parametrize("who", ["host", "guest"])
+def test_connect_shows_when_the_servers_are_not_reachable(host, open_page, peer_server, who):
+    guest = pair(host, open_page)
+    page, other = (host, guest) if who == "host" else (guest, host)
+    other.close()
+    expect(page.locator(".state")).to_contain_text("Not connected")
+    peer_server.blocked = peer_server.relays_blocked = True
+    page.reload()
+    page.locator(".toggle").click()
+    expect(page.locator(".state")).to_have_text("Connecting...")
+    expect(page.locator(".toggle")).to_be_disabled()
+    expect(page.locator(".problem")).to_contain_text("servers are not reachable", timeout=15000)
+
+
+# --- Names ---
+
+def rename(page, name):
+    page.once("dialog", lambda dialog: dialog.accept(name))
+    page.locator(".edit").click()
+
+
+def set_own_name(page, name):
+    page.locator("#settings").click()
+    page.locator("#device-name").fill(name)
+    page.get_by_role("button", name="Close").click()
+
+
+@pytest.mark.parametrize("who", ["host", "guest"])
+def test_names_of_devices(host, open_page, who):
+    guest = pair(host, open_page)
+    page, other = (host, guest) if who == "host" else (guest, host)
+    title = page.locator(".device h2")
+
+    # The own name shows up on the other device, also after a reload.
+    set_own_name(other, "Kitchen tablet")
+    expect(title).to_have_text("Kitchen tablet")
+    page.reload()
+    expect_connected(page)
+    expect(title).to_have_text("Kitchen tablet")
+
+    # A name chosen here wins and stays.
+    rename(page, "My tablet")
+    expect(title).to_have_text("My tablet")
+    expect(page.locator(".received h3")).to_have_text("Shared files from My tablet")
+    set_own_name(other, "Old tablet")
+    page.reload()
+    expect_connected(page)
+    expect(title).to_have_text("My tablet")
+
+    # An empty name brings back the own name.
+    rename(page, "")
+    expect(title).to_have_text("Old tablet")
+
+
+def test_own_name_is_used_when_linking(host, open_page):
+    set_own_name(host, "Big PC")
+    host.reload()
+    guest = pair(host, open_page)
+    expect(guest.locator(".device h2")).to_have_text("Big PC")
+
+
+def test_own_name_can_change_while_not_connected(host, open_page):
+    guest = pair(host, open_page)
+    host.locator(".toggle").click()
+    expect(guest.locator(".state")).to_contain_text("Not connected")
+    set_own_name(guest, "Phone")
+    host.locator(".toggle").click()
+    expect(host.locator(".device h2")).to_have_text("Phone")
+
+
 # --- Files ---
 
 def test_transfer_in_both_directions(host, open_page, books):

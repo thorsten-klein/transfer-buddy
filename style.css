@@ -39,6 +39,10 @@ button {
 button:hover { background: var(--paper); }
 button.primary { background: var(--marker); }
 button.primary:hover { background: #ffc800; }
+button.go { background: #69db7c; }
+button.go:hover { background: #51cf66; }
+button.danger { background: #c92a2a; color: #fff; }
+button.danger:hover { background: #a61e1e; }
 button:disabled { border-style: dashed; background: var(--sheet); cursor: default; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .text { min-height: 48px; border: 0; background: none; color: inherit; font-weight: 400; text-decoration: underline; }
@@ -103,6 +107,8 @@ video { display: block; width: 100%; margin: 20px 0 12px; border: 2px solid var(
 .modal img { width: 280px; max-width: 100%; }
 .modal .code { display: inline-block; padding: 6px 14px; background: var(--marker); }
 .modal .ready { padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; }
+.modal label { display: block; margin-top: 20px; font-weight: 600; }
+.modal input { width: 100%; min-height: 48px; margin-top: 6px; padding: 8px 12px; border: 2px solid var(--ink); border-radius: 8px; background: var(--sheet); color: var(--ink); font: inherit; }
 .modal b { overflow-wrap: anywhere; }
 .modal button { width: 100%; margin-top: 12px; }
 dl { margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); text-align: left; }
@@ -114,7 +120,12 @@ dd { margin: 0 0 10px; overflow-wrap: anywhere; }
 .device { margin-bottom: 24px; padding: 16px; border: 2px solid var(--ink); border-radius: 12px; background: var(--sheet); }
 .device-title { display: flex; flex-wrap: wrap; align-items: center; }
 .device-title .info { min-width: 150px; margin: 4px 12px 4px 0; }
-.device-title button { margin: 4px 8px 4px 0; }
+.device-title > button { margin: 4px 8px 4px 0; }
+.device-name { display: flex; align-items: center; }
+.device-name h2 { min-width: 0; overflow-wrap: anywhere; }
+.edit { width: 48px; padding: 0; border: 0; background: none; }
+.edit svg { display: block; margin: 0 auto; }
+.problem { margin-top: 12px; padding: 12px 14px; border: 2px solid #c92a2a; border-radius: 8px; font-weight: 600; overflow-wrap: anywhere; }
 .part { margin-top: 24px; }
 .part h3 { margin: 0 0 12px; font-size: 18px; }
 .state { color: var(--soft); font-size: 16px; }

@@ -197,6 +197,7 @@
       onTaken: openModal,
       onNotice: showMessage,
     });
+    onNameChange = links.sendName;
     showDevices();
     openFromUrl();
   }

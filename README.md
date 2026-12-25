@@ -15,6 +15,9 @@ It is a static website. There is no build step and no own server.
 
 You can link many devices. Each one has its own list of files.
 
+Tap the pencil next to a device to rename it. The new name only shows on your device.
+In the settings, you can choose the name that other devices see.
+
 A link stays until you tap "Unlink". Linked devices connect by themselves
 when both pages are open. Files can only be sent while they are connected.
 After a reload, the page needs you to choose your files again.

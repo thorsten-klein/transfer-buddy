@@ -1,27 +1,46 @@
 // One linked device: its state, its files and the files shared with it.
-// options: name, onConnect, onDisconnect, onUnlink
+// options: name, onConnect, onDisconnect, onUnlink, onRename(name)
 function createPanel(options) {
-  const STATES = { on: 'Connected', waiting: 'Not connected. Connects as soon as both pages are open.', off: 'Not connected' };
+  const STATES = {
+    on: 'Connected',
+    asking: 'Connecting...',
+    waiting: 'Not connected. Connects as soon as both pages are open.',
+    off: 'Not connected',
+  };
+  const PENCIL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/></svg>';
+  let name = options.name;
   const inbox = createInbox();
   const share = createShare();
 
   const heading = el('div', 'info');
   const state = el('div', 'state');
-  heading.append(el('h2', '', options.name), state);
+  const label = el('h2');
+  const edit = button('', () => {
+    const text = window.prompt('Name of this device. Leave it empty to use its own name.', name);
+    if (text !== null) options.onRename(text);
+  }, 'edit');
+  edit.innerHTML = PENCIL;
+  const nameRow = el('div', 'device-name');
+  nameRow.append(label, edit);
+  heading.append(nameRow, state);
   const toggle = button('Connect', () => (state.dataset.state === 'on' ? options.onDisconnect() : options.onConnect()), 'toggle');
   const unlink = button('Unlink', () => {
-    if (window.confirm(`Unlink ${options.name}? You need a new code to link it again.`)) options.onUnlink();
-  }, 'unlink');
+    if (window.confirm(`Unlink ${name}? You need a new code to link it again.`)) options.onUnlink();
+  }, 'unlink danger');
   const title = el('div', 'device-title');
   title.append(heading, toggle, unlink);
+  const problem = el('p', 'problem');
+  problem.setAttribute('role', 'alert');
+  problem.hidden = true;
 
   const received = el('div', 'part received');
-  received.append(el('h3', '', `Shared files from ${options.name}`), inbox.node);
+  const receivedTitle = el('h3');
+  received.append(receivedTitle, inbox.node);
   const shared = el('div', 'part shared');
   shared.append(el('h3', '', 'Shared files from this device'), share.node);
 
   const node = el('section', 'device');
-  node.append(title, received, shared);
+  node.append(title, problem, received, shared);
 
   const panel = {
     node,
@@ -44,12 +63,25 @@ function createPanel(options) {
       else inbox.onMessage(message);
     },
     // File transfer only works while connected.
-    setState(name) {
-      state.dataset.state = name;
-      state.textContent = STATES[name];
-      toggle.textContent = name === 'on' ? 'Disconnect' : 'Connect';
-      received.hidden = name !== 'on';
-      shared.hidden = name !== 'on';
+    setState(value) {
+      const on = value === 'on';
+      state.dataset.state = value;
+      state.textContent = STATES[value];
+      toggle.textContent = on ? 'Disconnect' : 'Connect';
+      toggle.className = `toggle ${on ? 'primary' : 'go'}`;
+      toggle.disabled = value === 'asking';
+      received.hidden = !on;
+      shared.hidden = !on;
+    },
+    setProblem(text) {
+      problem.textContent = text;
+      problem.hidden = !text;
+    },
+    setName(value) {
+      name = value;
+      label.textContent = name;
+      edit.setAttribute('aria-label', `Rename ${name}`);
+      receivedTitle.textContent = `Shared files from ${name}`;
     },
     home() {
       inbox.home();
@@ -62,6 +94,7 @@ function createPanel(options) {
       node.remove();
     },
   };
+  panel.setName(name);
   openPanels.add(panel);
   return panel;
 }

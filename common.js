@@ -2,6 +2,8 @@
 var ID_PREFIX = 'transfer-buddy-';
 var CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // No 0, O, 1, I, L.
 var CODE_LENGTH = 8;
+var NAME_LENGTH = 30;
+var NAME_STORE = 'transfer-buddy-name';
 
 function $(id) {
   return document.getElementById(id);
@@ -44,7 +46,12 @@ function formatCode(code) {
   return code.slice(0, 4) + '-' + code.slice(4);
 }
 
+// The name from the settings, or the kind of device.
 function deviceName() {
+  return chosenName || deviceKind();
+}
+
+function deviceKind() {
   var names = ['iPhone', 'iPad', 'Android', 'Windows', 'Mac', 'Linux'];
   return names.filter(function (name) { return navigator.userAgent.indexOf(name) >= 0; })[0] || 'Device';
 }
@@ -70,6 +77,17 @@ function loadState(key) {
   } catch (error) {
     return null;
   }
+}
+
+var chosenName = loadState(NAME_STORE) || '';
+var onNameChange = function () {}; // Set by app.js.
+
+function setDeviceName(text) {
+  var name = text.trim().slice(0, NAME_LENGTH);
+  if (name === chosenName) return;
+  chosenName = name;
+  saveState(NAME_STORE, name);
+  onNameChange();
 }
 
 // Coming back with the browser's back button: the old connections are dead.
@@ -123,7 +141,20 @@ function openSettings() {
   fact('WebRTC', canConnect() ? 'Yes' : 'No');
   fact('Browser', navigator.userAgent);
 
+  var field = el('input');
+  field.id = 'device-name';
+  field.maxLength = NAME_LENGTH;
+  field.autocomplete = 'off';
+  field.placeholder = deviceKind();
+  field.value = chosenName;
+  field.onchange = saveName;
+  field.onkeydown = function (event) { if (event.key === 'Enter') field.blur(); };
+  var label = el('label', '', 'Name of this device');
+  label.htmlFor = field.id;
+  function saveName() { setDeviceName(field.value); }
+
   var reload = button('Reload page', function () {
+    saveName();
     reload.disabled = true;
     reload.textContent = 'Loading...';
     forceReload(function () {
@@ -135,7 +166,14 @@ function openSettings() {
   box.appendChild(el('h2', '', 'Settings'));
   box.appendChild(reload);
   box.appendChild(el('p', 'hint', 'Gets the newest version. Linked devices connect again by themselves.'));
-  box.appendChild(button('Close', function () { document.body.removeChild(overlay); }));
+  box.appendChild(label);
+  box.appendChild(field);
+  box.appendChild(el('p', 'hint', 'Your linked devices see this name.'));
+  // Some browsers do not send "change" when the field goes away.
+  box.appendChild(button('Close', function () {
+    saveName();
+    document.body.removeChild(overlay);
+  }));
   box.appendChild(facts);
   overlay.appendChild(box);
   document.body.appendChild(overlay);
