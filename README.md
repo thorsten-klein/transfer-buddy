@@ -49,3 +49,7 @@ To use your installed Chrome, run `.venv/bin/pytest --browser-channel chrome`.
 ## Libraries
 
 Stored in `lib/`: PeerJS 1.5.4 (MIT), qrcode-generator 1.4.4 (MIT), jsQR (Apache 2.0).
+
+## License
+
+MIT, see [LICENSE](LICENSE). The files in `lib/` keep their own licenses.
