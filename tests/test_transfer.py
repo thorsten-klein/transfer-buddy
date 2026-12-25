@@ -17,6 +17,22 @@ LOSE_FIRST_MESSAGE = """
   };
 """
 
+# The first connection opens, but all its messages get lost.
+DEAD_FIRST_CONNECTION = """
+  const send = RTCDataChannel.prototype.send;
+  let dead = null;
+  RTCDataChannel.prototype.send = function (data) {
+    dead = dead || this;
+    if (this !== dead) send.call(this, data);
+  };
+"""
+
+# Closing a connection does nothing, like in browsers that notice it late.
+IGNORE_CLOSE = """
+  RTCPeerConnection.prototype.close = function () {};
+  RTCDataChannel.prototype.close = function () {};
+"""
+
 # A camera that films the picture in window.name.
 FAKE_CAMERA = """
   navigator.mediaDevices.getUserMedia = async () => {
@@ -46,7 +62,7 @@ def show_code(reader):
 def pair(reader, open_page, base="", **options):
     code = show_code(reader).replace("-", "")
     sender = open_page(f"{base}/send.html#{code}", **options)
-    expect(sender.locator("#share")).to_be_visible(timeout=15000)
+    expect(sender.locator("#share")).to_be_visible(timeout=25000)
     expect(reader.locator("#modal")).to_be_hidden()
     return sender
 
@@ -102,7 +118,8 @@ def test_enter_code_button_keeps_connected_page(reader, open_page):
     with reader.context.expect_page() as info:
         reader.locator("#enter").click()
     with info.value.expect_event("close"):
-        info.value.locator("#back").click()
+        # Click a bit later. The tab closes at once, and that would break a normal click.
+        info.value.evaluate("setTimeout(() => document.getElementById('back').click(), 100)")
     expect(reader.locator(".device")).to_have_count(1)
 
 
@@ -125,6 +142,19 @@ def test_pairing_survives_a_lost_message(reader, open_page):
 
 def test_pairing_survives_a_lost_answer(open_page):
     pair(open_page("/", init_script=LOSE_FIRST_MESSAGE), open_page)
+
+
+def test_pairing_survives_a_dead_connection(reader, open_page):
+    pair(reader, open_page, init_script=DEAD_FIRST_CONNECTION)
+    expect(reader.locator(".device")).to_have_count(1)
+
+
+def test_pairing_survives_dead_answers(open_page, books):
+    reader = open_page("/", init_script=DEAD_FIRST_CONNECTION)
+    sender = pair(reader, open_page)
+    expect(reader.locator(".device")).to_have_count(1)
+    sender.locator("#files").set_input_files(books / "note.txt")
+    assert download(reader, "note.txt") == b"hello"
 
 
 def test_refused_when_code_is_not_on_screen(reader, open_page):
@@ -290,6 +320,20 @@ def test_two_devices_and_disconnect(reader, open_page, books):
 
     second.locator("#disconnect").click()
     expect(reader.locator("#empty")).to_be_visible(timeout=15000)
+
+
+def test_disconnect_on_reader_reaches_the_other_device(open_page):
+    reader = open_page("/", init_script=IGNORE_CLOSE)
+    sender = pair(reader, open_page)
+    reader.get_by_role("button", name="Disconnect").click()
+    expect(sender.locator("#join")).to_be_visible()
+    expect(sender.locator("#message")).to_have_text("The e-reader ended the connection.")
+
+
+def test_disconnect_on_sender_reaches_the_reader(reader, open_page):
+    sender = pair(reader, open_page, init_script=IGNORE_CLOSE)
+    sender.locator("#disconnect").click()
+    expect(reader.locator("#empty")).to_be_visible()
 
 
 @pytest.mark.parametrize("path", ["/", "/send.html"])

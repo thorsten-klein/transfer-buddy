@@ -4,6 +4,7 @@
   const READ_SIZE = 256 * 1024;
   const WINDOW_SIZE = 1024 * 1024; // Max bytes on the way without an answer.
   const TIMEOUT = 12000;
+  const ANSWER_TIMEOUT = 4000; // After the connection is open.
   const SYNC_TIME = 3000;
   const SKIP = /^(\..*|Thumbs\.db|desktop\.ini)$/i;
 
@@ -66,17 +67,20 @@
     $('code').value = formatCode(code);
     $('connect').disabled = true;
     showMessage('Connecting...');
-    tryRoute(code, getRoutes(code));
+    tryRoute({ code, session: randomId(), routes: getRoutes(code), again: true, notFound: false });
   }
 
   // Try the first route. If it fails, go on with the next one.
-  function tryRoute(code, [options, ...others], notFound = false) {
+  function tryRoute(attempt) {
     closeConnection();
+    const { code, session, routes: [options, ...others] } = attempt;
+    let { notFound } = attempt;
     const giveUp = (text) => {
-      if (others.length) tryRoute(code, others, notFound);
+      if (others.length) tryRoute({ ...attempt, routes: others, again: true, notFound });
       else fail(notFound ? 'Code not found. Please check it.' : text);
     };
-    timer = setTimeout(() => giveUp('No answer. Is the code still on the e-reader screen?'), TIMEOUT);
+    const noAnswer = () => giveUp('No answer. Is the code still on the e-reader screen?');
+    timer = setTimeout(noAnswer, TIMEOUT);
 
     const current = new Peer(ID_PREFIX + randomId(), options);
     peer = current;
@@ -87,13 +91,19 @@
       conn = current.connect(ID_PREFIX + code, {
         reliable: true,
         serialization: 'raw',
-        metadata: { name: deviceName() },
+        metadata: { name: deviceName(), session },
       });
       // The first message can get lost. So ask until there is an answer.
       conn.on('open', ifCurrent(() => {
         const ask = () => conn.send(JSON.stringify({ t: 'hi' }));
         ask();
         helloTimer = setInterval(ask, 1000);
+        // Some connections open but carry no messages. Then try a new one, once.
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (attempt.again) tryRoute({ ...attempt, again: false });
+          else noAnswer();
+        }, ANSWER_TIMEOUT);
       }));
       conn.on('data', ifCurrent((data) => onMessage(JSON.parse(data))));
       conn.on('close', ifCurrent(() => fail('Disconnected.')));
@@ -111,12 +121,15 @@
     clearTimeout(timer);
     clearInterval(helloTimer);
     const old = peer;
+    // Say goodbye first. Some browsers notice a closed connection very late.
+    const wasConnected = connected;
+    send({ t: 'bye' });
     peer = null;
     conn = null;
     connected = false;
     queue = [];
     if (onAck) onAck();
-    if (old) old.destroy();
+    if (old) setTimeout(() => old.destroy(), wasConnected ? 500 : 0);
   }
 
   function fail(text) {
@@ -147,6 +160,8 @@
       $('back').hidden = true;
       showMessage('');
       announce([...shared.values()]);
+    } else if (message.t === 'bye') {
+      fail('The e-reader ended the connection.');
     } else if (message.t === 'refused') {
       fail('Tap "Connect device" on the e-reader first.');
     } else if (message.t === 'get') {
@@ -467,7 +482,10 @@
     if (!event.relatedTarget) $('drop').classList.remove('over');
   });
   window.addEventListener('drop', onDrop);
-  window.addEventListener('pagehide', () => { if (peer) peer.destroy(); });
+  window.addEventListener('pagehide', () => {
+    send({ t: 'bye' });
+    if (peer) peer.destroy();
+  });
   window.addEventListener('hashchange', connectFromUrl);
 
   syncLoop();

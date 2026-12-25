@@ -1,6 +1,7 @@
 // E-reader page. Old-style JavaScript, for old e-reader browsers.
 (function () {
   var PAGE_SIZE = 50;
+  var RETURN_TIME = 30000; // A new device may connect again in this time.
   var ACK_SIZE = 256 * 1024;
   var TYPES = {
     epub: 'application/epub+zip',
@@ -18,6 +19,7 @@
   var retryDelay = 0;
   var devices = [];
   var deviceCount = 0;
+  var recent = {}; // session -> { name, time }
 
   // --- Pairing ---
 
@@ -156,46 +158,77 @@
 
   // --- Devices ---
 
+  // Some connections open but carry no messages. So a device only counts
+  // after its first message.
   function onConnection(conn, route) {
-    var answer = '';
+    var refused = false;
     var device = null;
+    var session = String((conn.metadata && conn.metadata.session) || conn.connectionId);
 
-    conn.on('open', function () {
-      // Only accept a device while the code is on the screen.
-      if (!modalOpen) {
-        answer = 'refused';
-        setTimeout(function () { conn.close(); }, 5000);
-        return;
+    function answer(type) {
+      conn.send(JSON.stringify({ t: type }));
+    }
+
+    function onHi() {
+      if (!device && !refused) {
+        // The same device may try again, if our answer did not reach it.
+        var known = recent[session];
+        if (modalOpen || (known && Date.now() - known.time < RETURN_TIME)) {
+          device = addDevice(conn, route, session);
+        } else {
+          // Only accept a device while the code is on the screen.
+          refused = true;
+          setTimeout(function () { conn.close(); }, 5000);
+        }
       }
-      answer = 'hello';
-      deviceCount++;
-      var name = String((conn.metadata && conn.metadata.name) || 'Device').slice(0, 30);
-      device = {
-        conn: conn,
-        route: route,
-        name: name + ' ' + deviceCount,
-        files: {},
-        path: '',
-        limit: PAGE_SIZE,
-        incoming: null
-      };
-      devices.push(device);
-      closeModal();
-      render();
-    });
+      answer(refused ? 'refused' : 'hello');
+    }
+
     conn.on('data', function (data) {
       var message = typeof data === 'string' ? JSON.parse(data) : null;
-      if (message && message.t === 'hi') {
-        // The other side asks again until it gets this.
-        if (answer) conn.send(JSON.stringify({ t: answer }));
-      } else if (device) {
-        if (message) onMessage(device, message);
-        else onChunk(device, data);
-      }
+      if (message && message.t === 'hi') onHi();
+      else if (device && message && message.t === 'bye') disconnect(device);
+      else if (device && message) onMessage(device, message);
+      else if (device) onChunk(device, data);
     });
     conn.on('close', function () {
       if (device) removeDevice(device);
     });
+  }
+
+  function addDevice(conn, route, session) {
+    if (!recent[session]) {
+      var name = String((conn.metadata && conn.metadata.name) || 'Device').slice(0, 30);
+      deviceCount++;
+      recent[session] = { name: name + ' ' + deviceCount, time: Date.now() };
+    }
+    var old = devices.filter(function (other) { return other.session === session; })[0];
+    var device = {
+      conn: conn,
+      route: route,
+      session: session,
+      name: recent[session].name,
+      files: {},
+      path: '',
+      limit: PAGE_SIZE,
+      incoming: null
+    };
+    devices.push(device);
+    if (old) {
+      removeDevice(old);
+      old.conn.close();
+    }
+    closeModal();
+    render();
+    return device;
+  }
+
+  // Say goodbye first. Some browsers notice a closed connection very late.
+  function disconnect(device) {
+    delete recent[device.session];
+    device.conn.send(JSON.stringify({ t: 'bye' }));
+    setTimeout(function () { device.conn.close(); }, 500);
+    removeDevice(device);
   }
 
   function removeDevice(device) {
@@ -365,8 +398,7 @@
     var title = el('div', 'device-title');
     title.appendChild(el('h2', '', device.name));
     title.appendChild(button('Disconnect', function () {
-      device.conn.close();
-      removeDevice(device);
+      disconnect(device);
     }));
     box.appendChild(title);
 
@@ -411,6 +443,7 @@
   $('scan').onclick = function () { openSender('scan'); };
   $('enter').onclick = function () { openSender('enter'); };
   window.addEventListener('pagehide', function () {
+    devices.slice().forEach(disconnect);
     closeRoutes();
   });
 
