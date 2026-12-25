@@ -1,0 +1,99 @@
+"""Shared test setup: a web server and a stand-in for the PeerJS server."""
+import json
+import re
+import threading
+import uuid
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent.parent
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class FakePeerServer:
+    """Passes messages between the pages. Tests never use the public server."""
+
+    def __init__(self):
+        self.peers = {}
+        self.blocked = False
+
+    def attach(self, context):
+        context.route_web_socket(re.compile(r"peerjs\.com"), self.on_socket)
+        context.route(re.compile(r"peerjs\.com/.*/id"), lambda route: route.fulfill(
+            body=uuid.uuid4().hex, headers={"access-control-allow-origin": "*"}))
+
+    def on_socket(self, socket):
+        if self.blocked:
+            socket.close(code=1013)
+            return
+        own_id = re.search(r"[?&]id=([^&]+)", socket.url).group(1)
+        self.peers[own_id] = socket
+
+        def on_message(text):
+            message = json.loads(text)
+            if message["type"] == "HEARTBEAT":
+                return
+            message["src"] = own_id
+            target = self.peers.get(message.get("dst"))
+            if target:
+                target.send(json.dumps(message))
+            elif message["type"] == "OFFER":
+                socket.send(json.dumps({"type": "EXPIRE", "src": message["dst"], "dst": own_id}))
+
+        socket.on_message(on_message)
+        socket.on_close(lambda *_: self.peers.pop(own_id, None))
+        socket.send('{"type":"OPEN"}')
+
+
+@pytest.fixture(scope="session")
+def base_url():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=ROOT))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://localhost:{server.server_port}"
+    server.shutdown()
+
+
+@pytest.fixture
+def peer_server():
+    return FakePeerServer()
+
+
+@pytest.fixture
+def open_page(new_context, peer_server):
+    """Open a page as its own device. Fails the test on script errors."""
+    errors = []
+
+    def open_page(path="/", init_script=None):
+        context = new_context(viewport={"width": 600, "height": 900})
+        peer_server.attach(context)
+        page = context.new_page()
+        page.set_default_timeout(15000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        if init_script:
+            page.add_init_script(init_script)
+        page.goto(path)
+        return page
+
+    yield open_page
+    assert errors == []
+
+
+@pytest.fixture
+def books(tmp_path):
+    """A folder like on a real PC, with a subfolder and hidden files."""
+    root = tmp_path / "Books"
+    (root / "Fantasy").mkdir(parents=True)
+    (root / ".hidden").mkdir()
+    (root / "Fantasy" / "dragon.epub").write_bytes(bytes(range(256)) * 6000)
+    (root / "note.txt").write_text("hello")
+    (root / "empty.txt").write_text("")
+    (root / ".hidden" / "secret.txt").write_text("x")
+    (root / "Thumbs.db").write_text("x")
+    return root

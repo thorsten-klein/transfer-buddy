@@ -24,6 +24,20 @@ The webcam scanner needs https (or localhost).
 To try it at home, run `./serve.sh`. It needs Python 3.
 It prints the address for your e-reader.
 
+## Test
+
+The tests use Python and Playwright. No Node needed.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r tests/requirements.txt
+.venv/bin/playwright install chromium
+.venv/bin/pytest
+```
+
+The tests do not use the public PeerJS server. They have their own small stand-in.
+To use your installed Chrome, run `.venv/bin/pytest --browser-channel chrome`.
+
 ## Good to know
 
 - Both devices need internet access and a browser with WebRTC.

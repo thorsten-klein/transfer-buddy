@@ -1,0 +1,212 @@
+"""Tests with real browser pages and real WebRTC connections."""
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+# Lose the first data message, like it can happen in real life.
+LOSE_FIRST_MESSAGE = """
+  const send = RTCDataChannel.prototype.send;
+  let lost = false;
+  RTCDataChannel.prototype.send = function (data) {
+    if (!lost && typeof data === 'string' && data.includes('"t"')) { lost = true; return; }
+    send.call(this, data);
+  };
+"""
+
+# A camera that films the picture in window.name.
+FAKE_CAMERA = """
+  navigator.mediaDevices.getUserMedia = async () => {
+    const image = new Image();
+    image.src = window.name;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 480;
+    const context = canvas.getContext('2d');
+    setInterval(() => {
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, 640, 480);
+      context.drawImage(image, 150, 70);
+    }, 50);
+    return canvas.captureStream();
+  };
+"""
+
+
+def show_code(reader):
+    reader.locator("#connect:visible, #connect-first:visible").click()
+    expect(reader.locator("#pair")).to_be_visible(timeout=10000)
+    return reader.locator("#code").inner_text()
+
+
+def pair(reader, open_page, **options):
+    code = show_code(reader).replace("-", "")
+    sender = open_page(f"/send.html#{code}", **options)
+    expect(sender.locator("#share")).to_be_visible(timeout=15000)
+    expect(reader.locator("#modal")).to_be_hidden()
+    return sender
+
+
+def row(page, name):
+    return page.locator(".list li").filter(has=page.get_by_text(name, exact=True))
+
+
+def download(reader, name):
+    with reader.expect_download() as info:
+        row(reader, name).get_by_role("button").click()
+    assert info.value.suggested_filename == name
+    return info.value.path().read_bytes()
+
+
+@pytest.fixture
+def reader(open_page):
+    return open_page("/")
+
+
+# --- Pairing ---
+
+def test_pair_by_typed_code(reader, open_page):
+    code = show_code(reader)
+    assert re.fullmatch(r"[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}", code)
+    sender = open_page("/send.html")
+    sender.locator("#code").fill(code.lower())
+    sender.locator("#connect").click()
+    expect(sender.locator("#share")).to_be_visible(timeout=15000)
+    expect(reader.locator(".device")).to_have_count(1)
+
+
+def test_pair_by_camera(reader, open_page):
+    show_code(reader)
+    phone = open_page("/", init_script=FAKE_CAMERA)
+    phone.evaluate("picture => { window.name = picture; }", reader.locator("#qr").get_attribute("src"))
+    show_code(phone)
+    phone.locator("#scan").click()
+    expect(phone.locator("#share")).to_be_visible(timeout=20000)
+    expect(reader.locator(".device")).to_have_count(1)
+
+
+def test_enter_code_button_opens_code_field(reader):
+    show_code(reader)
+    reader.locator("#enter").click()
+    expect(reader).to_have_url(re.compile(r"/send\.html$"))
+    expect(reader.locator("#code")).to_be_focused()
+
+
+def test_enter_code_button_keeps_connected_page(reader, open_page):
+    pair(reader, open_page)
+    show_code(reader)
+    with reader.context.expect_page():
+        reader.locator("#enter").click()
+    expect(reader.locator(".device")).to_have_count(1)
+
+
+def test_pairing_survives_a_lost_message(reader, open_page):
+    pair(reader, open_page, init_script=LOSE_FIRST_MESSAGE)
+
+
+def test_pairing_survives_a_lost_answer(open_page):
+    pair(open_page("/", init_script=LOSE_FIRST_MESSAGE), open_page)
+
+
+def test_refused_when_code_is_not_on_screen(reader, open_page):
+    code = show_code(reader).replace("-", "")
+    reader.locator("#close").click()
+    sender = open_page(f"/send.html#{code}")
+    expect(sender.locator("#message")).to_contain_text("on the e-reader first", timeout=15000)
+    expect(reader.locator(".device")).to_have_count(0)
+
+
+@pytest.mark.parametrize("code, message", [
+    ("ABC", "8 characters"),
+    ("ABCD-EFGH", "Code not found"),
+])
+def test_wrong_code(open_page, code, message):
+    sender = open_page("/send.html")
+    sender.locator("#code").fill(code)
+    sender.locator("#connect").click()
+    expect(sender.locator("#message")).to_contain_text(message, timeout=15000)
+    expect(sender.locator("#connect")).to_be_enabled()
+
+
+def test_busy_server_shows_message_and_recovers(reader, peer_server):
+    peer_server.blocked = True
+    reader.locator("#connect-first").click()
+    expect(reader.locator("#wait")).to_contain_text("busy")
+    peer_server.blocked = False
+    expect(reader.locator("#pair")).to_be_visible(timeout=15000)
+
+
+# --- Files ---
+
+def test_browse_and_download_folder(reader, open_page, books):
+    sender = pair(reader, open_page)
+    sender.locator("#folder").set_input_files(books)
+    expect(row(sender, "Books")).to_contain_text("3 files")
+
+    row(reader, "Books").get_by_role("button").click()
+    expect(reader.locator(".list .name")).to_have_text(["Fantasy", "empty.txt", "note.txt"])
+    assert download(reader, "note.txt") == b"hello"
+    assert download(reader, "empty.txt") == b""
+
+    row(reader, "Fantasy").get_by_role("button").click()
+    expect(reader.locator(".path")).to_contain_text("Books / Fantasy")
+    assert download(reader, "dragon.epub") == (books / "Fantasy" / "dragon.epub").read_bytes()
+    expect(row(reader, "dragon.epub").get_by_role("button")).to_have_text("Save again")
+
+    reader.get_by_role("button", name="Back").click()
+    expect(row(reader, "note.txt")).to_be_visible()
+
+
+def test_drop_files_and_folders(reader, open_page, books):
+    sender = pair(reader, open_page)
+    box = sender.locator("#drop").bounding_box()
+    chrome = sender.context.new_cdp_session(sender)
+    for step in ("dragEnter", "dragOver", "drop"):
+        chrome.send("Input.dispatchDragEvent", {
+            "type": step, "x": box["x"] + 20, "y": box["y"] + 20,
+            "data": {"items": [], "files": [str(books), str(books / "note.txt")], "dragOperationsMask": 1},
+        })
+    expect(reader.locator(".list .name")).to_have_text(["Books", "note.txt"])
+
+
+def test_remove_file(reader, open_page, books):
+    sender = pair(reader, open_page)
+    sender.locator("#files").set_input_files([books / "note.txt", books / "empty.txt"])
+    expect(reader.locator(".list li")).to_have_count(2)
+    row(sender, "note.txt").get_by_role("button").click()
+    expect(reader.locator(".list .name")).to_have_text(["empty.txt"])
+
+
+def test_long_list_is_split(reader, open_page):
+    sender = pair(reader, open_page)
+    sender.locator("#files").set_input_files([
+        {"name": f"book{i:02}.txt", "mimeType": "text/plain", "buffer": b"x"} for i in range(60)
+    ])
+    expect(reader.locator(".list li")).to_have_count(50)
+    reader.get_by_role("button", name="Show more").click()
+    expect(reader.locator(".list li")).to_have_count(60)
+
+
+# --- Many devices ---
+
+def test_two_devices_and_disconnect(reader, open_page, books):
+    first = pair(reader, open_page)
+    second = pair(reader, open_page)
+    second.locator("#files").set_input_files(books / "note.txt")
+    expect(reader.locator(".device")).to_have_count(2)
+
+    reader.get_by_role("button", name="Disconnect").first.click()
+    expect(first.locator("#join")).to_be_visible(timeout=15000)
+    expect(reader.locator(".device")).to_have_count(1)
+    assert download(reader, "note.txt") == b"hello"
+
+    second.locator("#disconnect").click()
+    expect(reader.locator("#empty")).to_be_visible(timeout=15000)
+
+
+@pytest.mark.parametrize("path", ["/", "/send.html"])
+def test_fits_on_a_small_screen(open_page, path):
+    page = open_page(path)
+    page.set_viewport_size({"width": 340, "height": 600})
+    assert page.evaluate("document.documentElement.scrollWidth") <= 340
