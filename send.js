@@ -10,6 +10,7 @@
   let conn = null;
   let connected = false;
   let timer = 0;
+  let helloTimer = 0;
   let stream = null;
   let nextId = 1;
   let queue = [];
@@ -54,6 +55,12 @@
         serialization: 'raw',
         metadata: { name: deviceName() },
       });
+      // The first message can get lost. So ask until there is an answer.
+      conn.on('open', ifCurrent(() => {
+        const ask = () => conn.send(JSON.stringify({ t: 'hi' }));
+        ask();
+        helloTimer = setInterval(ask, 1000);
+      }));
       conn.on('data', ifCurrent((data) => onMessage(JSON.parse(data))));
       conn.on('close', ifCurrent(() => fail('Disconnected.')));
     }));
@@ -68,6 +75,7 @@
 
   function closeConnection() {
     clearTimeout(timer);
+    clearInterval(helloTimer);
     const old = peer;
     peer = null;
     conn = null;
@@ -93,7 +101,9 @@
 
   function onMessage(message) {
     if (message.t === 'hello') {
+      if (connected) return;
       clearTimeout(timer);
+      clearInterval(helloTimer);
       connected = true;
       $('connect').disabled = false;
       $('join').hidden = true;
@@ -303,10 +313,12 @@
   // --- Start ---
 
   function connectFromUrl() {
-    const code = location.hash.slice(1);
-    if (!code) return;
+    const value = location.hash.slice(1);
+    if (!value) return;
     history.replaceState(null, '', location.pathname);
-    connect(code);
+    if (value === 'scan') startCamera();
+    else if (value === 'enter') $('code').focus();
+    else connect(value);
   }
 
   $('form').onsubmit = (event) => {

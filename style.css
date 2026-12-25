@@ -99,6 +99,7 @@ video { display: block; width: 100%; margin: 20px 0 12px; border: 2px solid var(
 .modal .code { display: inline-block; padding: 6px 14px; background: var(--marker); }
 .modal b { overflow-wrap: anywhere; }
 .modal button { width: 100%; margin-top: 12px; }
+.other { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--line); }
 
 /* Devices and files */
 .device { margin-bottom: 36px; }

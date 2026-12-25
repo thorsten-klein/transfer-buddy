@@ -14,6 +14,8 @@
   var peer = null;
   var code = '';
   var modalOpen = false;
+  var retryTimer = 0;
+  var retryDelay = 0;
   var devices = [];
   var deviceCount = 0;
 
@@ -41,11 +43,9 @@
     current.on('connection', onConnection);
     current.on('disconnected', function () {
       // The lookup server is gone. Open transfers still work.
-      if (!modalOpen) return;
-      showWait();
-      setTimeout(function () {
-        if (modalOpen && peer === current) ensurePeer();
-      }, 3000);
+      if (!modalOpen || peer !== current) return;
+      showWait('No code yet. The connection server is busy or not reachable. Trying again soon...');
+      retryLater();
     });
     current.on('error', function (error) {
       if (error.type === 'unavailable-id') {
@@ -63,12 +63,33 @@
     else if (peer.open) showCode();
   }
 
-  function showWait() {
+  function showWait(text) {
+    $('wait').textContent = text;
     $('wait').hidden = false;
     $('pair').hidden = true;
   }
 
+  function retryLater() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(retry, retryDelay);
+  }
+
+  function retry() {
+    if (!modalOpen) return;
+    // Wait longer each time, to be kind to the server.
+    retryDelay = Math.min(retryDelay * 2, 60000);
+    // A new start would cut open connections.
+    if (!devices.length) {
+      var old = peer;
+      peer = null;
+      old.destroy();
+    }
+    retryLater();
+    ensurePeer();
+  }
+
   function showCode() {
+    clearTimeout(retryTimer);
     var page = location.href.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') + 'send.html';
     var qr = qrcode(0, 'M');
     qr.addData(page + '#' + code);
@@ -83,13 +104,23 @@
   function openModal() {
     modalOpen = true;
     $('modal').hidden = false;
-    showWait();
+    showWait('Getting a code...');
+    retryDelay = 5000;
+    retryLater();
     ensurePeer();
   }
 
   function closeModal() {
+    clearTimeout(retryTimer);
     modalOpen = false;
     $('modal').hidden = true;
+  }
+
+  // Use this device as the sender. Keep this page if devices are connected.
+  function openSender(action) {
+    var url = 'send.html#' + action;
+    if (devices.length) window.open(url, '_blank');
+    else location.href = url;
   }
 
   function showProblem(text) {
@@ -100,17 +131,17 @@
   // --- Devices ---
 
   function onConnection(conn) {
-    var accepted = false;
+    var answer = '';
     var device = null;
 
     conn.on('open', function () {
       // Only accept a device while the code is on the screen.
       if (!modalOpen) {
-        conn.send(JSON.stringify({ t: 'refused' }));
-        setTimeout(function () { conn.close(); }, 1000);
+        answer = 'refused';
+        setTimeout(function () { conn.close(); }, 5000);
         return;
       }
-      accepted = true;
+      answer = 'hello';
       deviceCount++;
       var name = String((conn.metadata && conn.metadata.name) || 'Device').slice(0, 30);
       device = {
@@ -122,17 +153,21 @@
         incoming: null
       };
       devices.push(device);
-      conn.send(JSON.stringify({ t: 'hello' }));
       closeModal();
       render();
     });
     conn.on('data', function (data) {
-      if (!accepted) return;
-      if (typeof data === 'string') onMessage(device, JSON.parse(data));
-      else onChunk(device, data);
+      var message = typeof data === 'string' ? JSON.parse(data) : null;
+      if (message && message.t === 'hi') {
+        // The other side asks again until it gets this.
+        if (answer) conn.send(JSON.stringify({ t: answer }));
+      } else if (device) {
+        if (message) onMessage(device, message);
+        else onChunk(device, data);
+      }
     });
     conn.on('close', function () {
-      if (accepted) removeDevice(device);
+      if (device) removeDevice(device);
     });
   }
 
@@ -346,6 +381,8 @@
   $('connect-first').onclick = openModal;
   render();
   $('close').onclick = closeModal;
+  $('scan').onclick = function () { openSender('scan'); };
+  $('enter').onclick = function () { openSender('enter'); };
   window.addEventListener('pagehide', function () {
     if (peer) peer.destroy();
   });
