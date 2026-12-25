@@ -45,6 +45,8 @@ To use your installed Chrome, run `.venv/bin/pytest --browser-channel chrome`.
 - Files go directly between the browsers, encrypted.
 - On the website, the public PeerJS server helps the devices find each other.
   It limits how often you can connect. To use your own server, change `config.js`.
+- If PeerJS does not work, two public MQTT relays do this job (`relay.js`).
+  They only see encrypted messages. Files never go through them.
 - If a direct link fails, a PeerJS relay may pass on the encrypted data.
 - The e-reader browser must be able to save files from a page.
 

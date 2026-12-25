@@ -3,7 +3,7 @@
   const CHUNK_SIZE = 16 * 1024;
   const READ_SIZE = 256 * 1024;
   const WINDOW_SIZE = 1024 * 1024; // Max bytes on the way without an answer.
-  const TIMEOUT = 20000;
+  const TIMEOUT = 12000;
   const SKIP = /^(\..*|Thumbs\.db|desktop\.ini)$/i;
 
   let peer = null;
@@ -27,6 +27,10 @@
     return names.find((name) => agent.includes(name)) || 'Device';
   }
 
+  function randomId() {
+    return [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(36)).join('');
+  }
+
   function showMessage(text) {
     $('message').textContent = text;
     $('message').hidden = !text;
@@ -39,17 +43,27 @@
       return;
     }
     stopCamera();
-    closeConnection();
     $('code').value = formatCode(code);
     $('connect').disabled = true;
     showMessage('Connecting...');
-    timer = setTimeout(() => fail('No answer. Is the code still on the e-reader screen?'), TIMEOUT);
+    tryRoute(code, getRoutes(code));
+  }
 
-    const current = new Peer(PEER_OPTIONS);
+  // Try the first route. If it fails, go on with the next one.
+  function tryRoute(code, [options, ...others], notFound = false) {
+    closeConnection();
+    const giveUp = (text) => {
+      if (others.length) tryRoute(code, others, notFound);
+      else fail(notFound ? 'Code not found. Please check it.' : text);
+    };
+    timer = setTimeout(() => giveUp('No answer. Is the code still on the e-reader screen?'), TIMEOUT);
+
+    const current = new Peer(ID_PREFIX + randomId(), options);
     peer = current;
     const ifCurrent = (action) => (value) => { if (peer === current) action(value); };
 
     current.on('open', ifCurrent(() => {
+      if (conn) return;
       conn = current.connect(ID_PREFIX + code, {
         reliable: true,
         serialization: 'raw',
@@ -68,9 +82,8 @@
       lastError = error.type;
       // The lookup server is not needed after connecting.
       if (connected) return;
-      fail(error.type === 'peer-unavailable'
-        ? 'Code not found. Please check it.'
-        : `Connection problem: ${error.type}`);
+      if (error.type === 'peer-unavailable') notFound = true;
+      giveUp(`Connection problem: ${error.type}`);
     }));
   }
 

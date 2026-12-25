@@ -28,11 +28,51 @@ class FakePeerServer:
     def __init__(self):
         self.peers = {}
         self.blocked = False
+        self.relays_blocked = False
+        self.topics = {}  # (relay address, topic) -> sockets
+        self.relayed = []
 
     def attach(self, context):
+        context.route_web_socket(re.compile(r"/mqtt$"), self.on_relay_socket)
         context.route_web_socket(re.compile(r"peerjs\.com"), self.on_socket)
         context.route(re.compile(r"peerjs\.com/.*/id"), lambda route: route.fulfill(
             body=uuid.uuid4().hex, headers={"access-control-allow-origin": "*"}))
+
+    def on_relay_socket(self, socket):
+        """A tiny MQTT relay."""
+        if self.relays_blocked:
+            socket.close(code=1013)
+            return
+
+        def on_message(data):
+            size, pos, factor = 0, 1, 1
+            while True:
+                size += (data[pos] & 127) * factor
+                factor *= 128
+                pos += 1
+                if not data[pos - 1] & 128:
+                    break
+            assert len(data) == pos + size
+            kind, body = data[0], data[pos:]
+            if kind == 0x10:  # Connect
+                socket.send(bytes([0x20, 2, 0, 0]))
+            elif kind == 0x82:  # Subscribe
+                topic = body[4:4 + int.from_bytes(body[2:4], "big")]
+                self.topics.setdefault((socket.url, topic), []).append(socket)
+                socket.send(bytes([0x90, 3, body[0], body[1], 0]))
+            elif kind == 0x30:  # Publish
+                self.relayed.append(data)
+                topic = body[2:2 + int.from_bytes(body[:2], "big")]
+                for target in self.topics.get((socket.url, topic), []):
+                    target.send(data)
+
+        def on_close(*_):
+            for sockets in self.topics.values():
+                if socket in sockets:
+                    sockets.remove(socket)
+
+        socket.on_message(on_message)
+        socket.on_close(on_close)
 
     def on_socket(self, socket):
         if self.blocked:

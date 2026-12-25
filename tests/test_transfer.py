@@ -143,12 +143,12 @@ def test_wrong_code(open_page, code, message):
     sender = open_page("/send.html")
     sender.locator("#code").fill(code)
     sender.locator("#connect").click()
-    expect(sender.locator("#message")).to_contain_text(message, timeout=15000)
+    expect(sender.locator("#message")).to_contain_text(message, timeout=20000)
     expect(sender.locator("#connect")).to_be_enabled()
 
 
 def test_busy_server_shows_message_and_recovers(reader, peer_server):
-    peer_server.blocked = True
+    peer_server.blocked = peer_server.relays_blocked = True
     reader.locator("#connect-first").click()
     expect(reader.locator("#wait")).to_contain_text("busy")
     peer_server.blocked = False
@@ -233,7 +233,7 @@ def test_fits_on_a_small_screen(open_page, path):
 # --- Local server ---
 
 def test_local_server_connects_devices_itself(open_page, local_url, peer_server, books):
-    peer_server.blocked = True  # The public server must not be needed.
+    peer_server.blocked = peer_server.relays_blocked = True  # No public server may be needed.
     reader = open_page(local_url)
     sender = pair(reader, open_page, base=local_url)
     sender.locator("#files").set_input_files(books / "note.txt")
@@ -293,3 +293,30 @@ def test_reload_button_needs_no_scrolling(open_page, path):
     page.set_viewport_size({"width": 340, "height": 400})
     page.locator("#settings").click()
     expect(page.get_by_role("button", name="Reload page")).to_be_in_viewport(ratio=1)
+
+
+# --- Public relays, if PeerJS does not work ---
+
+def test_relays_replace_peerjs(reader, open_page, peer_server, books):
+    peer_server.blocked = True
+    sender = pair(reader, open_page)
+    sender.locator("#files").set_input_files(books / "note.txt")
+    assert download(reader, "note.txt") == b"hello"
+    # The relays see no readable text.
+    assert peer_server.relayed
+    assert not any(b"OFFER" in data or b"candidate" in data for data in peer_server.relayed)
+
+
+def test_only_one_device_can_use_peerjs(reader, open_page, peer_server):
+    peer_server.blocked = True  # Only the e-reader is blocked.
+    code = show_code(reader).replace("-", "")
+    peer_server.blocked = False
+    sender = open_page(f"/send.html#{code}")
+    expect(sender.locator("#share")).to_be_visible(timeout=15000)
+
+
+def test_relay_connects_two_devices(reader, open_page, peer_server):
+    peer_server.blocked = True
+    pair(reader, open_page)
+    pair(reader, open_page)
+    expect(reader.locator(".device")).to_have_count(2)

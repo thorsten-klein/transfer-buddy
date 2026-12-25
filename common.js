@@ -48,6 +48,13 @@ function canConnect() {
   return typeof Peer !== 'undefined' && typeof RTCPeerConnection !== 'undefined';
 }
 
+// The ways to find the other device. The local server needs no second way.
+function getRoutes(code) {
+  var routes = [PEER_OPTIONS];
+  if (!PEER_OPTIONS.host && canUseRelays) routes.push(relayOptions(code));
+  return routes;
+}
+
 // --- Settings ---
 
 var lastError = 'None';
@@ -78,7 +85,7 @@ function openSettings() {
   }
   fact('Page address', location.host);
   fact('Page last changed', document.lastModified);
-  fact('Connection server', PEER_OPTIONS.host || 'PeerJS (public)');
+  fact('Connection server', PEER_OPTIONS.host || (canUseRelays ? 'PeerJS and public relays' : 'PeerJS (public)'));
   fact('Last connection error', lastError);
   fact('WebRTC', canConnect() ? 'Yes' : 'No');
   fact('Browser', navigator.userAgent);

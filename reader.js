@@ -11,7 +11,7 @@
     txt: 'text/plain'
   };
 
-  var peer = null;
+  var routes = []; // { options, peer }
   var code = '';
   var modalOpen = false;
   var retryTimer = 0;
@@ -31,37 +31,60 @@
     return result;
   }
 
-  function startPeer() {
-    code = newCode();
-    var current = new Peer(ID_PREFIX + code, PEER_OPTIONS);
-    peer = current;
+  function startRoute(route) {
+    var current = new Peer(ID_PREFIX + code, route.options);
+    route.peer = current;
 
     current.on('open', function () {
       showProblem('');
       if (modalOpen) showCode();
     });
-    current.on('connection', onConnection);
+    current.on('connection', function (conn) { onConnection(conn, route); });
     current.on('disconnected', function () {
       // The lookup server is gone. Open transfers still work.
-      if (!modalOpen || peer !== current) return;
-      showWait('No code yet. The connection server is busy or not reachable. Trying again soon...');
+      if (!modalOpen || route.peer !== current || isReady()) return;
+      showWait('Still trying to get a code. The connection servers are busy or not reachable...');
       retryLater();
     });
     current.on('error', function (error) {
       lastError = error.type;
-      if (error.type === 'unavailable-id') {
-        current.destroy();
-        if (modalOpen) startPeer();
-      } else {
+      if (error.type === 'unavailable-id' && !devices.length) {
+        closeRoutes();
+        if (modalOpen) startRoutes();
+      } else if (!isReady()) {
         showProblem('Connection problem: ' + error.type);
       }
     });
   }
 
-  function ensurePeer() {
-    if (!peer || peer.destroyed) startPeer();
-    else if (peer.disconnected) peer.reconnect();
-    else if (peer.open) showCode();
+  // All routes use the same code. One working route is enough.
+  function startRoutes() {
+    code = newCode();
+    routes = getRoutes(code).map(function (options) { return { options: options, peer: null }; });
+    routes.forEach(startRoute);
+  }
+
+  function closeRoutes() {
+    var old = routes;
+    routes = [];
+    old.forEach(function (route) {
+      var peer = route.peer;
+      route.peer = null;
+      peer.destroy();
+    });
+  }
+
+  function isReady() {
+    return routes.some(function (route) { return route.peer && route.peer.open; });
+  }
+
+  function ensureRoutes() {
+    if (!routes.length) startRoutes();
+    routes.forEach(function (route) {
+      if (route.peer.destroyed) startRoute(route);
+      else if (route.peer.disconnected) route.peer.reconnect();
+    });
+    if (isReady()) showCode();
   }
 
   function showWait(text) {
@@ -80,13 +103,15 @@
     // Wait longer each time, to be kind to the server.
     retryDelay = Math.min(retryDelay * 2, 60000);
     // A new start would cut open connections.
-    if (!devices.length) {
-      var old = peer;
-      peer = null;
+    routes.forEach(function (route) {
+      var used = devices.some(function (device) { return device.route === route; });
+      if (used || route.peer.open) return;
+      var old = route.peer;
+      startRoute(route);
       old.destroy();
-    }
+    });
     retryLater();
-    ensurePeer();
+    ensureRoutes();
   }
 
   function showCode() {
@@ -108,7 +133,7 @@
     showWait('Getting a code...');
     retryDelay = 5000;
     retryLater();
-    ensurePeer();
+    ensureRoutes();
   }
 
   function closeModal() {
@@ -131,7 +156,7 @@
 
   // --- Devices ---
 
-  function onConnection(conn) {
+  function onConnection(conn, route) {
     var answer = '';
     var device = null;
 
@@ -147,6 +172,7 @@
       var name = String((conn.metadata && conn.metadata.name) || 'Device').slice(0, 30);
       device = {
         conn: conn,
+        route: route,
         name: name + ' ' + deviceCount,
         files: {},
         path: '',
@@ -385,7 +411,7 @@
   $('scan').onclick = function () { openSender('scan'); };
   $('enter').onclick = function () { openSender('enter'); };
   window.addEventListener('pagehide', function () {
-    if (peer) peer.destroy();
+    closeRoutes();
   });
 
   if (!canConnect()) {
