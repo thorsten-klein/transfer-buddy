@@ -1,0 +1,357 @@
+// E-reader page. Old-style JavaScript, for old e-reader browsers.
+(function () {
+  var PAGE_SIZE = 50;
+  var ACK_SIZE = 256 * 1024;
+  var TYPES = {
+    epub: 'application/epub+zip',
+    pdf: 'application/pdf',
+    mobi: 'application/x-mobipocket-ebook',
+    azw3: 'application/vnd.amazon.ebook',
+    cbz: 'application/vnd.comicbook+zip',
+    txt: 'text/plain'
+  };
+
+  var peer = null;
+  var code = '';
+  var modalOpen = false;
+  var devices = [];
+  var deviceCount = 0;
+
+  // --- Pairing ---
+
+  function newCode() {
+    var bytes = new Uint8Array(CODE_LENGTH);
+    var result = '';
+    crypto.getRandomValues(bytes);
+    for (var i = 0; i < CODE_LENGTH; i++) {
+      result += CODE_CHARS.charAt(bytes[i] % CODE_CHARS.length);
+    }
+    return result;
+  }
+
+  function startPeer() {
+    code = newCode();
+    var current = new Peer(ID_PREFIX + code);
+    peer = current;
+
+    current.on('open', function () {
+      showProblem('');
+      if (modalOpen) showCode();
+    });
+    current.on('connection', onConnection);
+    current.on('disconnected', function () {
+      // The lookup server is gone. Open transfers still work.
+      if (!modalOpen) return;
+      showWait();
+      setTimeout(function () {
+        if (modalOpen && peer === current) ensurePeer();
+      }, 3000);
+    });
+    current.on('error', function (error) {
+      if (error.type === 'unavailable-id') {
+        current.destroy();
+        if (modalOpen) startPeer();
+      } else {
+        showProblem('Connection problem: ' + error.type);
+      }
+    });
+  }
+
+  function ensurePeer() {
+    if (!peer || peer.destroyed) startPeer();
+    else if (peer.disconnected) peer.reconnect();
+    else if (peer.open) showCode();
+  }
+
+  function showWait() {
+    $('wait').hidden = false;
+    $('pair').hidden = true;
+  }
+
+  function showCode() {
+    var page = location.href.split('#')[0].split('?')[0].replace(/[^\/]*$/, '') + 'send.html';
+    var qr = qrcode(0, 'M');
+    qr.addData(page + '#' + code);
+    qr.make();
+    $('qr').src = qr.createDataURL(6, 24);
+    $('code').textContent = formatCode(code);
+    $('url').textContent = page;
+    $('wait').hidden = true;
+    $('pair').hidden = false;
+  }
+
+  function openModal() {
+    modalOpen = true;
+    $('modal').hidden = false;
+    showWait();
+    ensurePeer();
+  }
+
+  function closeModal() {
+    modalOpen = false;
+    $('modal').hidden = true;
+  }
+
+  function showProblem(text) {
+    $('problem').textContent = text;
+    $('problem').hidden = !text;
+  }
+
+  // --- Devices ---
+
+  function onConnection(conn) {
+    var accepted = false;
+    var device = null;
+
+    conn.on('open', function () {
+      // Only accept a device while the code is on the screen.
+      if (!modalOpen) {
+        conn.send(JSON.stringify({ t: 'refused' }));
+        setTimeout(function () { conn.close(); }, 1000);
+        return;
+      }
+      accepted = true;
+      deviceCount++;
+      var name = String((conn.metadata && conn.metadata.name) || 'Device').slice(0, 30);
+      device = {
+        conn: conn,
+        name: name + ' ' + deviceCount,
+        files: {},
+        path: '',
+        limit: PAGE_SIZE,
+        incoming: null
+      };
+      devices.push(device);
+      conn.send(JSON.stringify({ t: 'hello' }));
+      closeModal();
+      render();
+    });
+    conn.on('data', function (data) {
+      if (!accepted) return;
+      if (typeof data === 'string') onMessage(device, JSON.parse(data));
+      else onChunk(device, data);
+    });
+    conn.on('close', function () {
+      if (accepted) removeDevice(device);
+    });
+  }
+
+  function removeDevice(device) {
+    var index = devices.indexOf(device);
+    if (index < 0) return;
+    devices.splice(index, 1);
+    for (var id in device.files) freeFile(device.files[id]);
+    render();
+  }
+
+  function freeFile(file) {
+    if (file.url) URL.revokeObjectURL(file.url);
+  }
+
+  // --- Files ---
+
+  function onMessage(device, message) {
+    var file = device.files[message.id];
+    if (message.t === 'add') {
+      message.files.forEach(function (item) {
+        device.files[item.id] = {
+          id: item.id,
+          path: String(item.path),
+          size: Number(item.size),
+          state: 'new',
+          percent: 0
+        };
+      });
+      render();
+    } else if (message.t === 'remove') {
+      message.ids.forEach(function (id) {
+        if (device.files[id]) freeFile(device.files[id]);
+        delete device.files[id];
+      });
+      render();
+    } else if (message.t === 'start' && file) {
+      file.state = 'loading';
+      file.percent = 0;
+      device.incoming = { file: file, size: message.size, chunks: [], got: 0, acked: 0 };
+      updateButton(file);
+      if (message.size === 0) finish(device);
+    } else if (message.t === 'fail' && file) {
+      file.state = 'failed';
+      device.incoming = null;
+      updateButton(file);
+    }
+  }
+
+  function onChunk(device, chunk) {
+    var incoming = device.incoming;
+    if (!incoming) return;
+    incoming.chunks.push(chunk);
+    incoming.got += chunk.byteLength;
+
+    var done = incoming.got >= incoming.size;
+    if (done || incoming.got - incoming.acked >= ACK_SIZE) {
+      incoming.acked = incoming.got;
+      device.conn.send(JSON.stringify({ t: 'ack', got: incoming.got }));
+    }
+    // Few screen updates. E-ink is slow.
+    var percent = Math.floor(incoming.got / incoming.size * 10) * 10;
+    if (percent !== incoming.file.percent) {
+      incoming.file.percent = percent;
+      updateButton(incoming.file);
+    }
+    if (done) finish(device);
+  }
+
+  function finish(device) {
+    var file = device.incoming.file;
+    var type = TYPES[file.path.split('.').pop().toLowerCase()] || 'application/octet-stream';
+    file.url = URL.createObjectURL(new Blob(device.incoming.chunks, { type: type }));
+    file.state = 'ready';
+    device.incoming = null;
+    updateButton(file);
+    save(file);
+  }
+
+  function save(file) {
+    var link = el('a');
+    link.href = file.url;
+    link.download = file.path.split('/').pop();
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  function onFileButton(device, file) {
+    if (file.state === 'ready') {
+      save(file);
+    } else if (file.state === 'new' || file.state === 'failed') {
+      file.state = 'waiting';
+      updateButton(file);
+      device.conn.send(JSON.stringify({ t: 'get', id: file.id }));
+    }
+  }
+
+  // --- Drawing ---
+
+  function updateButton(file) {
+    if (!file.button) return;
+    var labels = {
+      'new': 'Download',
+      waiting: 'Waiting...',
+      loading: file.percent + ' %',
+      ready: 'Save again',
+      failed: 'Failed. Retry'
+    };
+    file.button.textContent = labels[file.state];
+    file.button.disabled = file.state === 'waiting' || file.state === 'loading';
+  }
+
+  // Get the folders and files directly inside the open folder.
+  function listFolder(device) {
+    var folders = {};
+    var files = [];
+    for (var id in device.files) {
+      var file = device.files[id];
+      file.button = null;
+      if (file.path.indexOf(device.path) !== 0) continue;
+      var rest = file.path.slice(device.path.length);
+      var slash = rest.indexOf('/');
+      if (slash < 0) files.push({ name: rest, file: file });
+      else folders['/' + rest.slice(0, slash)] = true;
+    }
+    function byName(a, b) { return a.name.localeCompare(b.name); }
+    var folderItems = Object.keys(folders).map(function (key) {
+      return { name: key.slice(1) };
+    });
+    return folderItems.sort(byName).concat(files.sort(byName));
+  }
+
+  function openFolder(device, path) {
+    device.path = path;
+    device.limit = PAGE_SIZE;
+    render();
+  }
+
+  function renderItem(device, item) {
+    var row = el('li');
+    if (!item.file) {
+      var folder = button('', function () {
+        openFolder(device, device.path + item.name + '/');
+      }, 'folder');
+      folder.appendChild(el('span', 'folder-icon'));
+      folder.appendChild(el('span', 'name', item.name));
+      row.appendChild(folder);
+      return row;
+    }
+    item.file.button = button('', function () { onFileButton(device, item.file); });
+    updateButton(item.file);
+    row.appendChild(cover(item.name));
+    row.appendChild(info(item.name, formatSize(item.file.size)));
+    row.appendChild(item.file.button);
+    return row;
+  }
+
+  function renderDevice(device) {
+    var items = listFolder(device);
+    // Leave a folder that is gone.
+    if (!items.length && device.path) {
+      device.path = '';
+      items = listFolder(device);
+    }
+
+    var box = el('section', 'device');
+    var title = el('div', 'device-title');
+    title.appendChild(el('h2', '', device.name));
+    title.appendChild(button('Disconnect', function () {
+      device.conn.close();
+      removeDevice(device);
+    }));
+    box.appendChild(title);
+
+    var list = el('ul', 'list');
+    if (device.path) {
+      var up = el('div', 'path');
+      up.appendChild(button('Back', function () {
+        openFolder(device, device.path.replace(/[^\/]*\/$/, ''));
+      }));
+      up.appendChild(el('span', 'name', device.path.slice(0, -1).split('/').join(' / ')));
+      box.appendChild(up);
+    }
+    items.slice(0, device.limit).forEach(function (item) {
+      list.appendChild(renderItem(device, item));
+    });
+    box.appendChild(list);
+
+    if (!items.length) box.appendChild(el('p', 'hint', 'No files yet. Add files on the other device.'));
+    if (items.length > device.limit) {
+      box.appendChild(button('Show more', function () {
+        device.limit += PAGE_SIZE;
+        render();
+      }, 'more'));
+    }
+    return box;
+  }
+
+  function render() {
+    var root = $('devices');
+    root.textContent = '';
+    devices.forEach(function (device) { root.appendChild(renderDevice(device)); });
+    $('empty').hidden = devices.length > 0;
+    $('connect').hidden = devices.length === 0;
+  }
+
+  // --- Start ---
+
+  $('connect').onclick = openModal;
+  $('connect-first').onclick = openModal;
+  render();
+  $('close').onclick = closeModal;
+  window.addEventListener('pagehide', function () {
+    if (peer) peer.destroy();
+  });
+
+  if (!canConnect()) {
+    $('connect-first').disabled = true;
+    showProblem('This browser is too old. It does not support WebRTC.');
+  }
+})();

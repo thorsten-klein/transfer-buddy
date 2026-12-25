@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transfer Buddy</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <img src="logo.svg" alt="">
+    <h1>Transfer Buddy</h1>
+    <button id="connect" class="primary">Connect device</button>
+  </header>
+  <p id="problem" class="notice" hidden></p>
+
+  <main>
+    <div id="devices"></div>
+    <section id="empty" class="hero">
+      <img src="logo.svg" alt="">
+      <h2>Bring your books over</h2>
+      <p>Connect your PC or phone. Its files show up here, ready to download.</p>
+      <button id="connect-first" class="primary big">Connect device</button>
+      <p class="hint"><a href="send.html">Send files from this device instead</a></p>
+    </section>
+  </main>
+
+  <div id="modal" class="overlay" hidden>
+    <div class="modal" role="dialog" aria-labelledby="modal-title">
+      <h2 id="modal-title">Connect device</h2>
+      <p id="wait">Getting a code...</p>
+      <div id="pair" hidden>
+        <p>Scan this with your phone or webcam.</p>
+        <img id="qr" alt="QR code">
+        <p id="code" class="code"></p>
+        <p>No camera? Open this page and type the code:<br><b id="url"></b></p>
+      </div>
+      <button id="close">Close</button>
+    </div>
+  </div>
+
+  <script src="lib/qrcode.js"></script>
+  <script src="lib/peerjs.min.js"></script>
+  <script src="common.js"></script>
+  <script src="reader.js"></script>
+</body>
+</html>

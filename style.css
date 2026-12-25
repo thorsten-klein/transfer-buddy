@@ -1,0 +1,177 @@
+/* Strong contrast, no animation. Looks right on e-ink and on a PC. */
+:root {
+  --ink: #16241f;
+  --soft: #4a5a53;
+  --line: #b9c4bd;
+  --paper: #eef2ee;
+  --sheet: #fff;
+  --marker: #ffd43b;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 18px/1.45 "Avenir Next", "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+
+h1, h2, p { margin: 0; }
+h2 { font-size: 24px; line-height: 1.2; }
+a { color: inherit; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+
+/* Buttons */
+button {
+  flex: none;
+  min-height: 48px;
+  padding: 8px 18px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover { background: var(--paper); }
+button.primary { background: var(--marker); }
+button.primary:hover { background: #ffc800; }
+button:disabled { border-style: dashed; background: var(--sheet); cursor: default; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.big { min-height: 58px; padding: 10px 28px; font-size: 20px; }
+
+/* Top bar */
+.bar {
+  display: flex;
+  align-items: center;
+  min-height: 76px;
+  padding: 12px 16px;
+  border-bottom: 2px solid var(--ink);
+  background: var(--sheet);
+}
+.bar img { width: 44px; height: 44px; margin-right: 12px; }
+.bar h1 { flex: 1; font-size: 22px; line-height: 1.1; }
+.notice { padding: 14px 16px; background: var(--ink); color: #fff; font-weight: 600; text-align: center; }
+
+/* Start screens */
+.hero { max-width: 480px; margin: 0 auto; padding: 32px 0; text-align: center; }
+.hero > img { width: 148px; height: 148px; margin-bottom: 20px; }
+.hero h2 { font-size: 32px; }
+.hero p { margin: 12px 0 28px; }
+.hero form button { display: block; width: 100%; margin-top: 12px; }
+.hint { color: var(--soft); font-size: 16px; }
+
+/* Code and QR */
+.code { font: bold 36px/1.2 ui-monospace, Consolas, "Roboto Mono", monospace; letter-spacing: 3px; }
+input.code {
+  width: 100%;
+  padding: 14px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  text-align: center;
+  text-transform: uppercase;
+}
+input.code::placeholder { color: var(--line); }
+video { display: block; width: 100%; margin: 20px 0 12px; border: 2px solid var(--ink); border-radius: 8px; }
+
+.overlay {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  overflow: auto;
+  padding: 16px;
+  background: var(--ink);
+}
+.modal {
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 24px 20px;
+  border-radius: 12px;
+  background: var(--sheet);
+  text-align: center;
+}
+.modal p { margin: 10px 0; }
+.modal img { width: 280px; max-width: 100%; }
+.modal .code { display: inline-block; padding: 6px 14px; background: var(--marker); }
+.modal b { overflow-wrap: anywhere; }
+.modal button { width: 100%; margin-top: 12px; }
+
+/* Devices and files */
+.device { margin-bottom: 36px; }
+.device-title { display: flex; align-items: center; margin-bottom: 14px; }
+.device-title h2 { flex: 1; margin-right: 12px; }
+.path { display: flex; align-items: center; margin-bottom: 14px; }
+.path .name { flex: 1; margin-left: 14px; }
+
+.list { margin: 0; padding: 0; border: 2px solid var(--ink); border-radius: 10px; background: var(--sheet); list-style: none; }
+.list:empty { display: none; }
+.list li { display: flex; align-items: center; min-height: 76px; padding: 10px 14px; }
+.list li + li { border-top: 1px solid var(--line); }
+.info { flex: 1; min-width: 0; margin: 0 14px; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.size { color: var(--soft); font-size: 15px; }
+.more { width: 100%; margin-top: 14px; }
+
+.cover {
+  flex: none;
+  width: 44px;
+  height: 54px;
+  padding-top: 17px;
+  border: 2px solid var(--ink);
+  border-left-width: 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+.folder {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  text-align: left;
+}
+.folder .name { flex: 1; margin: 0 14px; }
+.folder::after { content: "\203A"; font-size: 32px; line-height: 1; }
+.folder-icon {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 32px;
+  margin: 6px 0 0;
+  border: 2px solid var(--ink);
+  border-radius: 0 4px 4px 4px;
+  background: var(--marker);
+}
+.folder-icon::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: -2px;
+  width: 20px;
+  height: 9px;
+  border: 2px solid var(--ink);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  background: var(--marker);
+}
+
+/* Drop area */
+.drop { padding: 48px 16px; border: 3px dashed var(--ink); border-radius: 12px; background: var(--sheet); text-align: center; }
+.drop h2 { margin-bottom: 20px; }
+.drop button { margin: 4px; }
+.drop.over { background: var(--marker); }
+#status { margin: 16px 0; overflow-wrap: anywhere; }
+progress { width: 100%; height: 14px; margin-bottom: 16px; accent-color: var(--ink); }
+
+@media (max-width: 420px) {
+  .bar h1 { font-size: 18px; }
+  .list button:not(.folder), .bar button { padding: 8px 12px; font-size: 16px; }
+  .code { font-size: 30px; }
+}

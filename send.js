@@ -1,0 +1,342 @@
+// PC and phone page. Needs a modern browser.
+(() => {
+  const CHUNK_SIZE = 16 * 1024;
+  const READ_SIZE = 256 * 1024;
+  const WINDOW_SIZE = 1024 * 1024; // Max bytes on the way without an answer.
+  const TIMEOUT = 20000;
+  const SKIP = /^(\..*|Thumbs\.db|desktop\.ini)$/i;
+
+  let peer = null;
+  let conn = null;
+  let connected = false;
+  let timer = 0;
+  let stream = null;
+  let nextId = 1;
+  let queue = [];
+  let sending = false;
+  let acked = 0;
+  let onAck = null;
+  const shared = new Map(); // id -> { id, path, file }
+
+  // --- Connection ---
+
+  function deviceName() {
+    const agent = navigator.userAgent;
+    const names = ['iPhone', 'iPad', 'Android', 'Windows', 'Mac', 'Linux'];
+    return names.find((name) => agent.includes(name)) || 'Device';
+  }
+
+  function showMessage(text) {
+    $('message').textContent = text;
+    $('message').hidden = !text;
+  }
+
+  function connect(input) {
+    const code = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== CODE_LENGTH) {
+      showMessage('The code has 8 characters.');
+      return;
+    }
+    stopCamera();
+    closeConnection();
+    $('code').value = formatCode(code);
+    $('connect').disabled = true;
+    showMessage('Connecting...');
+    timer = setTimeout(() => fail('No answer. Is the code still on the e-reader screen?'), TIMEOUT);
+
+    const current = new Peer();
+    peer = current;
+    const ifCurrent = (action) => (value) => { if (peer === current) action(value); };
+
+    current.on('open', ifCurrent(() => {
+      conn = current.connect(ID_PREFIX + code, {
+        reliable: true,
+        serialization: 'raw',
+        metadata: { name: deviceName() },
+      });
+      conn.on('data', ifCurrent((data) => onMessage(JSON.parse(data))));
+      conn.on('close', ifCurrent(() => fail('Disconnected.')));
+    }));
+    current.on('error', ifCurrent((error) => {
+      // The lookup server is not needed after connecting.
+      if (connected) return;
+      fail(error.type === 'peer-unavailable'
+        ? 'Code not found. Please check it.'
+        : `Connection problem: ${error.type}`);
+    }));
+  }
+
+  function closeConnection() {
+    clearTimeout(timer);
+    const old = peer;
+    peer = null;
+    conn = null;
+    connected = false;
+    queue = [];
+    if (onAck) onAck();
+    if (old) old.destroy();
+  }
+
+  function fail(text) {
+    closeConnection();
+    $('connect').disabled = false;
+    $('join').hidden = false;
+    $('share').hidden = true;
+    $('disconnect').hidden = true;
+    $('progress').hidden = true;
+    showMessage(text);
+  }
+
+  function send(message) {
+    if (connected) conn.send(JSON.stringify(message));
+  }
+
+  function onMessage(message) {
+    if (message.t === 'hello') {
+      clearTimeout(timer);
+      connected = true;
+      $('connect').disabled = false;
+      $('join').hidden = true;
+      $('share').hidden = false;
+      $('disconnect').hidden = false;
+      showMessage('');
+      announce([...shared.values()]);
+    } else if (message.t === 'refused') {
+      fail('Tap "Connect device" on the e-reader first.');
+    } else if (message.t === 'get') {
+      queue.push(message.id);
+      sendQueue();
+    } else if (message.t === 'ack') {
+      acked = message.got;
+      if (onAck) onAck();
+    }
+  }
+
+  // --- Sharing ---
+
+  function announce(items) {
+    // Small messages, so big folders work too.
+    for (let i = 0; i < items.length; i += 50) {
+      const files = items.slice(i, i + 50)
+        .map(({ id, path, file }) => ({ id, path, size: file.size }));
+      send({ t: 'add', files });
+    }
+  }
+
+  function addFiles(entries) {
+    const added = entries.filter(({ path }) => !path.split('/').some((part) => SKIP.test(part)));
+    const paths = new Set(added.map(({ path }) => path));
+    // A new file replaces an old one with the same path.
+    removeFiles((item) => paths.has(item.path));
+    const items = added.map(({ path, file }) => ({ id: nextId++, path, file }));
+    items.forEach((item) => shared.set(item.id, item));
+    announce(items);
+    renderList();
+  }
+
+  function removeFiles(matches) {
+    const ids = [...shared.values()].filter(matches).map((item) => item.id);
+    if (!ids.length) return;
+    ids.forEach((id) => shared.delete(id));
+    for (let i = 0; i < ids.length; i += 1000) {
+      send({ t: 'remove', ids: ids.slice(i, i + 1000) });
+    }
+    renderList();
+  }
+
+  async function sendQueue() {
+    if (sending) return;
+    sending = true;
+    while (queue.length) {
+      const id = queue.shift();
+      const item = shared.get(id);
+      const target = conn;
+      try {
+        if (!item) throw new Error('File is no longer shared');
+        await sendFile(item, target);
+        if (conn === target) $('status').textContent = `Sent: ${item.path}`;
+      } catch (error) {
+        if (conn !== target) continue;
+        send({ t: 'fail', id });
+        $('status').textContent = `Could not send: ${item ? item.path : 'file'}`;
+      }
+    }
+    $('progress').hidden = true;
+    sending = false;
+  }
+
+  async function sendFile({ id, path, file }, target) {
+    acked = 0;
+    send({ t: 'start', id, size: file.size });
+    for (let start = 0; start < file.size; start += READ_SIZE) {
+      const data = await file.slice(start, start + READ_SIZE).arrayBuffer();
+      if (conn !== target) return;
+      for (let i = 0; i < data.byteLength; i += CHUNK_SIZE) {
+        target.send(data.slice(i, i + CHUNK_SIZE));
+      }
+      const sent = start + data.byteLength;
+      const limit = sent === file.size ? sent : sent - WINDOW_SIZE;
+      while (conn === target && acked < limit) {
+        await new Promise((resolve) => { onAck = resolve; });
+      }
+      onAck = null;
+      if (conn !== target) return;
+      $('status').textContent = `Sending: ${path}`;
+      $('progress').hidden = false;
+      $('progress').value = acked / file.size * 100;
+    }
+  }
+
+  // Show single files and top folders only.
+  function renderList() {
+    const groups = new Map();
+    for (const { path, file } of shared.values()) {
+      const slash = path.indexOf('/');
+      const key = slash < 0 ? path : path.slice(0, slash + 1);
+      const group = groups.get(key) || { count: 0, size: 0 };
+      group.count++;
+      group.size += file.size;
+      groups.set(key, group);
+    }
+    $('list').textContent = '';
+    for (const [key, { count, size }] of groups) {
+      const isFolder = key.endsWith('/');
+      const row = el('li');
+      row.append(
+        isFolder ? el('span', 'folder-icon') : cover(key),
+        info(isFolder ? key.slice(0, -1) : key, (isFolder ? `${count} files, ` : '') + formatSize(size)),
+        button('Remove', () => removeFiles(({ path }) => (isFolder ? path.startsWith(key) : path === key))),
+      );
+      $('list').append(row);
+    }
+  }
+
+  // --- Drag and drop ---
+
+  async function readEntry(entry) {
+    if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      return [{ path: entry.fullPath.replace(/^\//, ''), file }];
+    }
+    const reader = entry.createReader();
+    const result = [];
+    // Each call returns only a part of the folder.
+    for (;;) {
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!batch.length) return result;
+      for (const child of batch) result.push(...await readEntry(child));
+    }
+  }
+
+  async function onDrop(event) {
+    event.preventDefault();
+    $('drop').classList.remove('over');
+    if (!connected) return;
+    // Get all entries now. They are gone after the first await.
+    const entries = [...event.dataTransfer.items]
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.webkitGetAsEntry())
+      .filter(Boolean);
+    try {
+      addFiles((await Promise.all(entries.map(readEntry))).flat());
+      showMessage('');
+    } catch (error) {
+      showMessage('Could not read the dropped files.');
+    }
+  }
+
+  function onPick(event) {
+    addFiles([...event.target.files].map((file) => ({ path: file.webkitRelativePath || file.name, file })));
+    event.target.value = '';
+  }
+
+  // --- Camera ---
+
+  async function startCamera() {
+    if (!navigator.mediaDevices) {
+      showMessage('The camera only works on an https page.');
+      return;
+    }
+    try {
+      stopCamera();
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      $('video').srcObject = stream;
+      $('camera').hidden = false;
+      showMessage('');
+      await $('video').play();
+      scan(stream);
+    } catch (error) {
+      stopCamera();
+      showMessage('Could not open the camera.');
+    }
+  }
+
+  function stopCamera() {
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+    stream = null;
+    $('camera').hidden = true;
+  }
+
+  function scan(current) {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    const tick = () => {
+      if (stream !== current) return;
+      const video = $('video');
+      if (video.videoWidth) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        context.drawImage(video, 0, 0);
+        const image = context.getImageData(0, 0, canvas.width, canvas.height);
+        const result = jsQR(image.data, image.width, image.height);
+        const match = result && result.data.match(/#([A-Z0-9]{8})$/);
+        if (match) {
+          connect(match[1]);
+          return;
+        }
+      }
+      setTimeout(tick, 200);
+    };
+    tick();
+  }
+
+  // --- Start ---
+
+  function connectFromUrl() {
+    const code = location.hash.slice(1);
+    if (!code) return;
+    history.replaceState(null, '', location.pathname);
+    connect(code);
+  }
+
+  $('form').onsubmit = (event) => {
+    event.preventDefault();
+    connect($('code').value);
+  };
+  $('scan').onclick = startCamera;
+  $('stop').onclick = stopCamera;
+  $('disconnect').onclick = () => fail('Disconnected.');
+  $('pick-files').onclick = () => $('files').click();
+  $('pick-folder').onclick = () => $('folder').click();
+  $('files').onchange = onPick;
+  $('folder').onchange = onPick;
+
+  // A drop next to the box must not open the file.
+  window.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    $('drop').classList.add('over');
+  });
+  window.addEventListener('dragleave', (event) => {
+    if (!event.relatedTarget) $('drop').classList.remove('over');
+  });
+  window.addEventListener('drop', onDrop);
+  window.addEventListener('pagehide', () => { if (peer) peer.destroy(); });
+  window.addEventListener('hashchange', connectFromUrl);
+
+  if (canConnect()) {
+    connectFromUrl();
+  } else {
+    $('connect').disabled = true;
+    showMessage('This browser does not support WebRTC.');
+  }
+})();

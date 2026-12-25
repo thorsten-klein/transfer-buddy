@@ -1,0 +1,37 @@
+<img src="logo.svg" width="96" alt="">
+
+# Transfer Buddy
+
+Send files from your PC or phone to your e-reader.
+It is a static website. There is no build step and no own server.
+
+## Use
+
+1. Open the page on your e-reader.
+2. Tap "Connect device".
+3. Scan the QR code with your phone. Or open `send.html` on your PC and type or scan the code.
+4. Drop files or folders on the page. Or use the buttons.
+5. Tap "Download" on the e-reader.
+
+You can connect many devices. Each one has a "Disconnect" button.
+Keep both pages open. A file is only sent when you tap "Download".
+
+## Host
+
+Put the files on any static web host, like GitHub Pages.
+The webcam scanner needs https (or localhost).
+
+To try it at home, run `./serve.sh`. It needs Python 3.
+It prints the address for your e-reader.
+
+## Good to know
+
+- Both devices need internet access and a browser with WebRTC.
+- Files go directly between the browsers, encrypted.
+- The public PeerJS server helps the devices find each other.
+- If a direct link fails, a PeerJS relay may pass on the encrypted data.
+- The e-reader browser must be able to save files from a page.
+
+## Libraries
+
+Stored in `lib/`: PeerJS 1.5.4 (MIT), qrcode-generator 1.4.4 (MIT), jsQR (Apache 2.0).
