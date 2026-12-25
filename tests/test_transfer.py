@@ -1,8 +1,11 @@
 """Tests with real browser pages and real WebRTC connections."""
 import re
+import shutil
 
 import pytest
 from playwright.sync_api import expect
+
+from conftest import ROOT, QuietHandler, run_server
 
 # Lose the first data message, like it can happen in real life.
 LOSE_FIRST_MESSAGE = """
@@ -247,3 +250,38 @@ def test_local_server_hides_private_files(playwright, local_url, path):
     api = playwright.request.new_context()
     assert api.get(local_url + path).status == 404
     api.dispose()
+
+
+# --- Settings ---
+
+def test_settings_show_connection_facts(open_page, local_url):
+    page = open_page(local_url)
+    page.locator("#settings").click()
+    expect(page.locator("dl")).to_contain_text("Connection serverlocalhost")
+    page.get_by_role("button", name="Close").click()
+    expect(page.locator("dl")).to_have_count(0)
+
+
+@pytest.mark.parametrize("name", ["index.html", "send.html"])
+def test_force_reload_skips_the_cache(new_context, tmp_path, name):
+    site = tmp_path / "site"
+    shutil.copytree(ROOT, site, ignore=shutil.ignore_patterns(".*", "tests"))
+
+    class CachingHandler(QuietHandler):
+        def end_headers(self):
+            self.send_header("Cache-Control", "max-age=600")
+            super().end_headers()
+
+    with run_server(CachingHandler, site) as url:
+        # No fake server here: it would turn off the browser cache.
+        page = new_context().new_page()
+        page.goto(f"{url}/{name}")
+        with open(site / "common.js", "a") as file:
+            file.write("\nvar isNew = true;\n")
+        page.goto(f"{url}/{name}?again")
+        assert page.evaluate("typeof isNew") == "undefined"  # Old file from the cache.
+
+        page.locator("#settings").click()
+        with page.expect_navigation():
+            page.get_by_role("button", name="Force reload").click()
+        assert page.evaluate("isNew") is True

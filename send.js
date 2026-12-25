@@ -65,6 +65,7 @@
       conn.on('close', ifCurrent(() => fail('Disconnected.')));
     }));
     current.on('error', ifCurrent((error) => {
+      lastError = error.type;
       // The lookup server is not needed after connecting.
       if (connected) return;
       fail(error.type === 'peer-unavailable'

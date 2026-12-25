@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -56,12 +57,18 @@ class FakePeerServer:
         socket.send('{"type":"OPEN"}')
 
 
-@pytest.fixture(scope="session")
-def base_url():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=ROOT))
+@contextmanager
+def run_server(handler, folder):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(handler, directory=folder))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://localhost:{server.server_port}"
     server.shutdown()
+
+
+@pytest.fixture(scope="session")
+def base_url():
+    with run_server(QuietHandler, ROOT) as url:
+        yield url
 
 
 @pytest.fixture

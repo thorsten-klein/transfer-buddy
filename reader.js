@@ -48,6 +48,7 @@
       retryLater();
     });
     current.on('error', function (error) {
+      lastError = error.type;
       if (error.type === 'unavailable-id') {
         current.destroy();
         if (modalOpen) startPeer();

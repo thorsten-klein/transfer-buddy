@@ -47,3 +47,58 @@ function formatCode(code) {
 function canConnect() {
   return typeof Peer !== 'undefined' && typeof RTCPeerConnection !== 'undefined';
 }
+
+// --- Settings ---
+
+var lastError = 'None';
+
+function forceReload(onFail) {
+  if (typeof fetch === 'undefined') {
+    location.reload();
+    return;
+  }
+  // Load all files of this page again and skip the browser cache.
+  var files = [location.pathname];
+  var nodes = document.querySelectorAll('script[src], link[href]');
+  for (var i = 0; i < nodes.length; i++) files.push(nodes[i].src || nodes[i].href);
+  Promise.all(files.map(function (file) {
+    return fetch(file, { cache: 'reload' }).then(function (response) {
+      if (!response.ok) throw new Error(file);
+    });
+  })).then(function () { location.reload(); }, onFail);
+}
+
+function openSettings() {
+  var overlay = el('div', 'overlay');
+  var box = el('div', 'modal');
+  var facts = el('dl');
+  function fact(name, value) {
+    facts.appendChild(el('dt', '', name));
+    facts.appendChild(el('dd', '', value));
+  }
+  fact('Page address', location.host);
+  fact('Page last changed', document.lastModified);
+  fact('Connection server', PEER_OPTIONS.host || 'PeerJS (public)');
+  fact('Last connection error', lastError);
+  fact('WebRTC', canConnect() ? 'Yes' : 'No');
+  fact('Browser', navigator.userAgent);
+
+  var reload = button('Force reload', function () {
+    reload.disabled = true;
+    reload.textContent = 'Loading...';
+    forceReload(function () {
+      reload.disabled = false;
+      reload.textContent = 'Failed. Try again';
+    });
+  }, 'primary');
+
+  box.appendChild(el('h2', '', 'Settings'));
+  box.appendChild(facts);
+  box.appendChild(el('p', 'hint', 'Force reload gets the newest version. It ends all connections.'));
+  box.appendChild(reload);
+  box.appendChild(button('Close', function () { document.body.removeChild(overlay); }));
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+}
+
+$('settings').onclick = openSettings;
