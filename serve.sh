@@ -120,15 +120,4 @@ if [[ -n "$IP" ]]; then
   fi
 fi
 echo
-# No caching: devices always load the current files.
-exec python3 - "$PORT" <<'PY'
-import sys
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-
-class NoCache(SimpleHTTPRequestHandler):
-    def end_headers(self):
-        self.send_header('Cache-Control', 'no-store')
-        super().end_headers()
-
-ThreadingHTTPServer(('0.0.0.0', int(sys.argv[1])), NoCache).serve_forever()
-PY
+exec python3 serve.py "$PORT"

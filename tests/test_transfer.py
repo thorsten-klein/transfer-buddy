@@ -40,9 +40,9 @@ def show_code(reader):
     return reader.locator("#code").inner_text()
 
 
-def pair(reader, open_page, **options):
+def pair(reader, open_page, base="", **options):
     code = show_code(reader).replace("-", "")
-    sender = open_page(f"/send.html#{code}", **options)
+    sender = open_page(f"{base}/send.html#{code}", **options)
     expect(sender.locator("#share")).to_be_visible(timeout=15000)
     expect(reader.locator("#modal")).to_be_hidden()
     return sender
@@ -225,3 +225,25 @@ def test_fits_on_a_small_screen(open_page, path):
     page = open_page(path)
     page.set_viewport_size({"width": 340, "height": 600})
     assert page.evaluate("document.documentElement.scrollWidth") <= 340
+
+
+# --- Local server ---
+
+def test_local_server_connects_devices_itself(open_page, local_url, peer_server, books):
+    peer_server.blocked = True  # The public server must not be needed.
+    reader = open_page(local_url)
+    sender = pair(reader, open_page, base=local_url)
+    sender.locator("#files").set_input_files(books / "note.txt")
+    assert download(reader, "note.txt") == b"hello"
+
+
+def test_local_server_reports_unknown_code(open_page, local_url):
+    sender = open_page(f"{local_url}/send.html#ABCDEFGH")
+    expect(sender.locator("#message")).to_contain_text("Code not found", timeout=15000)
+
+
+@pytest.mark.parametrize("path", ["/.git/config", "/.gitignore", "/lib/../.git/config", "/%2egit/config"])
+def test_local_server_hides_private_files(playwright, local_url, path):
+    api = playwright.request.new_context()
+    assert api.get(local_url + path).status == 404
+    api.dispose()

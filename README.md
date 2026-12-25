@@ -23,6 +23,7 @@ The webcam scanner needs https (or localhost).
 
 To try it at home, run `./serve.sh`. It needs Python 3.
 It prints the address for your e-reader.
+It also connects the devices, so it does not need the public PeerJS server.
 
 ## Test
 
@@ -42,7 +43,8 @@ To use your installed Chrome, run `.venv/bin/pytest --browser-channel chrome`.
 
 - Both devices need internet access and a browser with WebRTC.
 - Files go directly between the browsers, encrypted.
-- The public PeerJS server helps the devices find each other.
+- On the website, the public PeerJS server helps the devices find each other.
+  It limits how often you can connect. To use your own server, change `config.js`.
 - If a direct link fails, a PeerJS relay may pass on the encrypted data.
 - The e-reader browser must be able to save files from a page.
 

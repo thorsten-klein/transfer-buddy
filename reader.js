@@ -33,7 +33,7 @@
 
   function startPeer() {
     code = newCode();
-    var current = new Peer(ID_PREFIX + code);
+    var current = new Peer(ID_PREFIX + code, PEER_OPTIONS);
     peer = current;
 
     current.on('open', function () {

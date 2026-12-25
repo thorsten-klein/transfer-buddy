@@ -45,7 +45,7 @@
     showMessage('Connecting...');
     timer = setTimeout(() => fail('No answer. Is the code still on the e-reader screen?'), TIMEOUT);
 
-    const current = new Peer();
+    const current = new Peer(PEER_OPTIONS);
     peer = current;
     const ifCurrent = (action) => (value) => { if (peer === current) action(value); };
 

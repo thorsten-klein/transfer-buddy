@@ -1,7 +1,11 @@
 """Shared test setup: a web server and a stand-in for the PeerJS server."""
 import json
 import re
+import socket
+import subprocess
+import sys
 import threading
+import time
 import uuid
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -58,6 +62,24 @@ def base_url():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://localhost:{server.server_port}"
     server.shutdown()
+
+
+@pytest.fixture
+def local_url():
+    """The real local server, as started by serve.sh."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    process = subprocess.Popen([sys.executable, ROOT / "serve.py", str(port)], stderr=subprocess.DEVNULL)
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+            break
+        except OSError:
+            time.sleep(0.05)
+    yield f"http://localhost:{port}"
+    process.terminate()
+    process.wait()
 
 
 @pytest.fixture
