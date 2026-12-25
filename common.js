@@ -90,7 +90,7 @@ function getRoutes() {
 
 // --- Settings ---
 
-var lastError = 'None';
+var lastError = window.lastError || 'None';
 
 function forceReload(onFail) {
   if (typeof fetch === 'undefined') {

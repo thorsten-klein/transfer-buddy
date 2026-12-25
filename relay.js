@@ -7,6 +7,7 @@
   var RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
   var FAKE_HOST = 'relay.invalid'; // Never a real address.
   var KEY_ROUNDS = 200000; // Makes guessing a short code slow.
+  var LONG_ID = 40; // Long addresses can't be guessed. They need no slow key.
   var PING_TIME = 25000;
   var OPEN_TIMEOUT = 10000;
 
@@ -115,7 +116,7 @@
 
   function makeKeys(id) {
     return crypto.subtle.importKey('raw', utf8(id), 'PBKDF2', false, ['deriveBits']).then(function (base) {
-      var how = { name: 'PBKDF2', hash: 'SHA-256', salt: utf8('transfer-buddy'), iterations: KEY_ROUNDS };
+      var how = { name: 'PBKDF2', hash: 'SHA-256', salt: utf8('transfer-buddy'), iterations: id.length > LONG_ID ? 1 : KEY_ROUNDS };
       return crypto.subtle.deriveBits(how, base, 384);
     }).then(function (bits) {
       var bytes = new Uint8Array(bits);

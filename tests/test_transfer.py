@@ -1,5 +1,6 @@
 """Tests with real browser pages and real WebRTC connections."""
 import re
+import runpy
 import shutil
 
 import pytest
@@ -55,7 +56,7 @@ FAKE_CAMERA = """
 
 def show_code(page):
     page.locator("#link:visible, #link-first:visible").click()
-    expect(page.locator("#pair")).to_be_visible(timeout=10000)
+    expect(page.locator("#ready")).to_contain_text("Ready", timeout=10000)
     return page.locator("#code-shown").inner_text()
 
 
@@ -203,9 +204,19 @@ def test_code_field_adds_the_dash(open_page):
 def test_busy_server_shows_message_and_recovers(host, peer_server):
     peer_server.blocked = peer_server.relays_blocked = True
     host.locator("#link-first").click()
-    expect(host.locator("#wait")).to_contain_text("busy")
+    expect(host.locator("#ready")).to_contain_text("busy")
     peer_server.blocked = False
-    expect(host.locator("#pair")).to_be_visible(timeout=15000)
+    expect(host.locator("#ready")).to_contain_text("Ready", timeout=15000)
+
+
+def test_code_shows_at_once_and_works_a_bit_later(host, open_page, peer_server):
+    peer_server.blocked = peer_server.relays_blocked = True
+    host.locator("#link-first").click()
+    expect(host.locator("#qr")).to_be_visible(timeout=1000)
+    code = host.locator("#code-shown").inner_text().replace("-", "")
+    peer_server.blocked = False
+    guest = open_page(f"/#{code}")  # The host is not ready yet.
+    expect_connected(guest)
 
 
 # --- Links stay ---
@@ -317,6 +328,8 @@ def test_transfer_in_both_directions(host, open_page, books):
     assert download(guest, "dragon.epub") == big
     expect(names(host, "shared")).to_have_text(["dragon.epub"])
     expect(names(guest, "shared")).to_have_text(["note.txt"])
+    device = host.locator(".device h2").inner_text()
+    expect(host.locator(".device h3")).to_have_text([f"Shared files from {device}", "Shared files from this device"])
 
     # Both at the same time.
     share(guest, books / "Fantasy" / "dragon.epub")
@@ -481,6 +494,21 @@ def test_local_server_hides_private_files(playwright, local_url, path):
     api = playwright.request.new_context()
     assert api.get(local_url + path).status == 404
     api.dispose()
+
+
+# --- Versions and errors ---
+
+def test_versions_are_up_to_date():
+    page = (ROOT / "index.html").read_text()
+    versions = runpy.run_path(str(ROOT / "update-version.py"))
+    assert page == versions["add_versions"](page), "Please run ./update-version.py"
+
+
+def test_script_errors_are_shown(new_context, base_url):
+    page = new_context().new_page()
+    page.goto(base_url)
+    page.evaluate("setTimeout(() => { throw new Error('Something broke'); })")
+    expect(page.locator("#message")).to_contain_text("Something broke")
 
 
 # --- Settings ---

@@ -6,6 +6,7 @@ function createLinks(options) {
   const RETRY_TIMES = [1000, 2000, 4000, 8000, 15000, 30000, 60000];
   const CALL_TIMEOUT = 10000;
   const ANSWER_TIMEOUT = 4000; // After the connection is open.
+  const JOIN_TIME = 8000; // The other device may still be getting ready.
   const CODE_TIME = 20000; // The code still works this long for a device that was just linked.
 
   const saved = loadState(STORE) || { address: randomId() + randomId(), links: [] };
@@ -440,7 +441,10 @@ function createLinks(options) {
           connectTo(link, conn, setReceiver);
           onDone('');
         },
-        onFail: onDone,
+        onFail: (reason) => {
+          if (reason === 'not-found' && Date.now() - start < JOIN_TIME) timer = setTimeout(begin, 2000);
+          else onDone(reason);
+        },
       });
     }());
     return () => {

@@ -31,6 +31,11 @@ To try it at home, run `./serve.sh`. It needs Python 3.
 It prints the address for your other devices.
 It also connects the devices, so it does not need the public PeerJS server.
 
+## Change
+
+Run `./update-version.py` after you change a `.js` or `.css` file.
+It sets the versions in `index.html`, so browsers never mix old and new files.
+
 ## Test
 
 The tests use Python and Playwright. No Node needed.

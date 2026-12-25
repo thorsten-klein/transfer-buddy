@@ -4,7 +4,7 @@
 function createStation(options) {
   const FIRST_DELAY = 2000;
   const MAX_DELAY = 60000; // Wait longer each time, to be kind to the servers.
-  const OPEN_TIMEOUT = 15000;
+  const OPEN_TIMEOUT = 8000;
   let closed = false;
 
   const routes = getRoutes().map((peerOptions) => ({ peerOptions, peer: null, timer: 0, delay: FIRST_DELAY }));

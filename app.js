@@ -50,9 +50,10 @@
   }
 
   function openModal() {
-    $('modal').hidden = false;
-    showWait('Getting a code...');
     shownCode = newCode();
+    drawCode();
+    showReady('Getting ready...');
+    $('modal').hidden = false;
     links.showCode(shownCode);
   }
 
@@ -61,14 +62,11 @@
     links.hideCode();
   }
 
-  function showWait(text) {
-    $('wait').textContent = text;
-    $('wait').hidden = false;
-    $('pair').hidden = true;
+  function showReady(text) {
+    $('ready').textContent = text;
   }
 
-  function showCode() {
-    if ($('modal').hidden) return;
+  function drawCode() {
     const page = location.href.split('#')[0].split('?')[0].replace(/index\.html$/, '');
     const qr = qrcode(0, 'M');
     qr.addData(`${page}#${shownCode}`);
@@ -76,8 +74,6 @@
     $('qr').src = qr.createDataURL(6, 24);
     $('code-shown').textContent = formatCode(shownCode);
     $('url').textContent = page;
-    $('wait').hidden = true;
-    $('pair').hidden = false;
   }
 
   // --- Code field ---
@@ -196,8 +192,8 @@
     links = createLinks({
       onChange: showDevices,
       onLinked: closeModal,
-      onOpen: showCode,
-      onProblem: () => showWait('Still trying to get a code. The connection servers are busy or not reachable...'),
+      onOpen: () => showReady('Ready. Waiting for the other device...'),
+      onProblem: () => showReady('Not ready yet. The connection servers are busy or not reachable. Trying again...'),
       onTaken: openModal,
       onNotice: showMessage,
     });

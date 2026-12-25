@@ -16,7 +16,7 @@ function createPanel(options) {
   title.append(heading, toggle, unlink);
 
   const received = el('div', 'part received');
-  received.append(el('h3', '', 'Shared files on connected device'), inbox.node);
+  received.append(el('h3', '', `Shared files from ${options.name}`), inbox.node);
   const shared = el('div', 'part shared');
   shared.append(el('h3', '', 'Shared files from this device'), share.node);
 

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Transfer Buddy</title>
   <link rel="icon" href="logo.svg">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=8ee85de6">
 </head>
 <body>
   <header class="bar">
@@ -54,13 +54,13 @@
   <div id="modal" class="overlay" hidden>
     <div class="modal" role="dialog" aria-labelledby="modal-title">
       <h2 id="modal-title">Link device</h2>
-      <p id="wait">Getting a code...</p>
-      <div id="pair" hidden>
+      <div id="pair">
         <p>Scan this with your other device.</p>
         <img id="qr" alt="QR code">
         <p id="code-shown" class="code"></p>
         <p>No camera? Open this page and type the code:<br><b id="url"></b></p>
       </div>
+      <p id="ready" class="ready" role="status"></p>
       <div class="other">
         <p>Use a code from the other device instead</p>
         <button id="scan">Scan QR code</button>
@@ -70,18 +70,28 @@
     </div>
   </div>
 
-  <script src="lib/qrcode.js"></script>
-  <script src="lib/jsQR.js"></script>
-  <script src="lib/peerjs.min.js"></script>
-  <script src="relay.js"></script>
-  <script src="config.js"></script>
-  <script src="common.js"></script>
-  <script src="tree.js"></script>
-  <script src="inbox.js"></script>
-  <script src="share.js"></script>
-  <script src="panel.js"></script>
-  <script src="station.js"></script>
-  <script src="links.js"></script>
-  <script src="app.js"></script>
+  <script>
+    // Show errors on the page. E-readers and phones have no developer tools.
+    window.onerror = function (text, file, line) {
+      var box = document.getElementById('message');
+      box.textContent = 'Error: ' + text + ' (' + String(file).split('/').pop() + ':' + line + '). Tap the settings button, then "Reload page".';
+      box.hidden = false;
+      document.getElementById('modal').hidden = true;
+      window.lastError = text;
+    };
+  </script>
+  <script src="lib/qrcode.js?v=18ae399f"></script>
+  <script src="lib/jsQR.js?v=bc40c8a1"></script>
+  <script src="lib/peerjs.min.js?v=376d6b8b"></script>
+  <script src="relay.js?v=ce91cbb1"></script>
+  <script src="config.js?v=8aae04fe"></script>
+  <script src="common.js?v=ff38c62d"></script>
+  <script src="tree.js?v=d7a21a85"></script>
+  <script src="inbox.js?v=fd9cfe10"></script>
+  <script src="share.js?v=94556d34"></script>
+  <script src="panel.js?v=3c5249a0"></script>
+  <script src="station.js?v=a56cf903"></script>
+  <script src="links.js?v=45087bf9"></script>
+  <script src="app.js?v=c38a138c"></script>
 </body>
 </html>
