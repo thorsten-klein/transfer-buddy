@@ -38,8 +38,26 @@
     $('message').hidden = !text;
   }
 
+  function cleanCode(text) {
+    return text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+
+  // Show the "-" after 4 characters while typing.
+  function onCodeInput(event) {
+    const input = event.target;
+    const code = cleanCode(input.value).slice(0, CODE_LENGTH);
+    const before = cleanCode(input.value.slice(0, input.selectionStart)).length;
+    // When deleting, the "-" must go away too.
+    const deleting = (event.inputType || '').startsWith('delete');
+    const withDash = (length) => length > 4 || (length === 4 && !deleting);
+    input.value = withDash(code.length) ? formatCode(code) : code;
+    // Keep the cursor where it was.
+    const cursor = before + (withDash(before) ? 1 : 0);
+    input.setSelectionRange(cursor, cursor);
+  }
+
   function connect(input) {
-    const code = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const code = cleanCode(input);
     if (code.length !== CODE_LENGTH) {
       showMessage('The code has 8 characters.');
       return;
@@ -426,6 +444,7 @@
     event.preventDefault();
     connect($('code').value);
   };
+  $('code').oninput = onCodeInput;
   $('scan').onclick = startCamera;
   $('stop').onclick = stopCamera;
   $('back').onclick = () => {

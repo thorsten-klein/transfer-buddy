@@ -147,6 +147,33 @@ def test_wrong_code(open_page, code, message):
     expect(sender.locator("#connect")).to_be_enabled()
 
 
+def test_code_field_adds_the_dash(open_page):
+    field = open_page("/send.html").locator("#code")
+    field.press_sequentially("abc")
+    expect(field).to_have_value("ABC")
+    field.press_sequentially("d")
+    expect(field).to_have_value("ABCD-")
+    field.press_sequentially("efgh")
+    expect(field).to_have_value("ABCD-EFGH")
+
+    # Typing the dash by hand is fine too.
+    field.fill("")
+    field.press_sequentially("abcd-ef")
+    expect(field).to_have_value("ABCD-EF")
+
+    # Deleting works over the dash.
+    for value in ("ABCD-E", "ABCD", "ABC"):
+        field.press("Backspace")
+        expect(field).to_have_value(value)
+
+    # Fix a character in the middle. The cursor stays there.
+    field.fill("ABCD-EFGH")
+    field.evaluate("field => field.setSelectionRange(2, 2)")
+    field.press("Backspace")
+    field.press_sequentially("x")
+    expect(field).to_have_value("AXCD-EFGH")
+
+
 def test_busy_server_shows_message_and_recovers(reader, peer_server):
     peer_server.blocked = peer_server.relays_blocked = True
     reader.locator("#connect-first").click()
