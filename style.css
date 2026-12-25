@@ -1,4 +1,4 @@
-/* Strong contrast, no animation. Looks right on e-ink and on a PC. */
+/* Strong contrast, no animation. Looks right on all screens. */
 :root {
   --ink: #16241f;
   --soft: #4a5a53;
@@ -41,6 +41,7 @@ button.primary { background: var(--marker); }
 button.primary:hover { background: #ffc800; }
 button:disabled { border-style: dashed; background: var(--sheet); cursor: default; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.text { min-height: 48px; border: 0; background: none; color: inherit; font-weight: 400; text-decoration: underline; }
 .big { min-height: 58px; padding: 10px 28px; font-size: 20px; }
 
 /* Top bar */
@@ -109,9 +110,15 @@ dd { margin: 0 0 10px; overflow-wrap: anywhere; }
 .other { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--line); }
 
 /* Devices and files */
-.device { margin-bottom: 36px; }
-.device-title { display: flex; align-items: center; margin-bottom: 14px; }
-.device-title h2 { flex: 1; margin-right: 12px; }
+.device { margin-bottom: 40px; }
+.device + .device { padding-top: 28px; border-top: 2px solid var(--ink); }
+.device-title { display: flex; flex-wrap: wrap; align-items: center; }
+.device-title .info { min-width: 150px; margin: 4px 12px 4px 0; }
+.device-title button { margin: 4px 8px 4px 0; }
+.part { margin-top: 24px; }
+.part h3 { margin: 0 0 12px; font-size: 18px; }
+.state { color: var(--soft); font-size: 16px; }
+.state[data-state="on"] { color: var(--ink); font-weight: 600; }
 .path { display: flex; align-items: center; margin-bottom: 14px; }
 .path .name { flex: 1; margin-left: 14px; }
 
@@ -145,7 +152,6 @@ dd { margin: 0 0 10px; overflow-wrap: anywhere; }
   border: 0;
   text-align: left;
 }
-.folder .name { flex: 1; margin: 0 14px; }
 .folder::after { content: "\203A"; font-size: 32px; line-height: 1; }
 .folder-icon {
   position: relative;
@@ -171,12 +177,16 @@ dd { margin: 0 0 10px; overflow-wrap: anywhere; }
 }
 
 /* Drop area */
-.drop { padding: 48px 16px; border: 3px dashed var(--ink); border-radius: 12px; background: var(--sheet); text-align: center; }
-.drop h2 { margin-bottom: 20px; }
+.drop { padding: 24px 16px; border: 3px dashed var(--ink); border-radius: 12px; background: var(--sheet); text-align: center; }
+.drop p { margin-bottom: 14px; font-weight: 600; }
 .drop button { margin: 4px; }
 .drop.over { background: var(--marker); }
-#status { margin: 16px 0; overflow-wrap: anywhere; }
+.status { margin: 12px 0; overflow-wrap: anywhere; }
 progress { width: 100%; height: 14px; margin-bottom: 16px; accent-color: var(--ink); }
+
+@media (max-width: 600px) {
+  .device-title .info { flex-basis: 100%; margin-right: 0; }
+}
 
 @media (max-width: 420px) {
   .bar h1 { font-size: 18px; }

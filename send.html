@@ -2,63 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Transfer Buddy - Send</title>
-  <link rel="icon" href="logo.svg">
-  <link rel="stylesheet" href="style.css">
+  <title>Transfer Buddy</title>
+  <!-- Old address. Everything is on the main page now. -->
+  <script>location.replace('./' + location.hash);</script>
 </head>
-<body>
-  <header class="bar">
-    <button id="back">Back</button>
-    <a id="home" class="brand" href="index.html">
-      <img src="logo.svg" alt="">
-      <h1>Transfer Buddy</h1>
-    </a>
-    <button id="disconnect" hidden>Disconnect</button>
-    <button id="settings" class="icon" aria-label="Settings">
-      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <path d="M3 6h9M18 6h3M3 12h3M12 12h9M3 18h9M18 18h3"/>
-        <circle cx="15" cy="6" r="2.5"/><circle cx="9" cy="12" r="2.5"/><circle cx="15" cy="18" r="2.5"/>
-      </svg>
-    </button>
-  </header>
-  <p id="message" class="notice" role="status" hidden></p>
-
-  <main>
-    <section id="join" class="hero">
-      <h2>Connect to your e-reader</h2>
-      <p>Tap "Connect device" on the e-reader. Then type the code it shows, or scan it.</p>
-      <form id="form">
-        <input id="code" class="code" placeholder="ABCD-EFGH" aria-label="Code"
-               maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false">
-        <button id="connect" class="primary big">Connect</button>
-        <button id="scan" class="big" type="button">Scan QR code</button>
-      </form>
-      <div id="camera" hidden>
-        <video id="video" playsinline muted></video>
-        <button id="stop">Stop camera</button>
-      </div>
-    </section>
-
-    <section id="share" hidden>
-      <div id="drop" class="drop">
-        <h2>Drop files or folders here</h2>
-        <button id="pick-files" class="primary">Choose files</button>
-        <button id="pick-folder">Choose folder</button>
-        <input id="files" type="file" multiple hidden>
-        <input id="folder" type="file" webkitdirectory hidden>
-      </div>
-      <p id="status" class="hint">Keep this page open. Files are sent when you tap "Download" on the e-reader.</p>
-      <progress id="progress" max="100" value="0" aria-label="Sending" hidden></progress>
-      <ul id="list" class="list"></ul>
-    </section>
-  </main>
-
-  <script src="lib/jsQR.js"></script>
-  <script src="lib/peerjs.min.js"></script>
-  <script src="relay.js"></script>
-  <script src="config.js"></script>
-  <script src="common.js"></script>
-  <script src="send.js"></script>
-</body>
+<body><a href="./">Transfer Buddy</a></body>
 </html>

@@ -9,11 +9,12 @@
 </head>
 <body>
   <header class="bar">
-    <a id="home" class="brand" href="index.html">
+    <button id="back" hidden>Back</button>
+    <a id="home" class="brand" href="./">
       <img src="logo.svg" alt="">
       <h1>Transfer Buddy</h1>
     </a>
-    <button id="connect" class="primary">Connect device</button>
+    <button id="link" class="primary" hidden>Link device</button>
     <button id="settings" class="icon" aria-label="Settings">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <path d="M3 6h9M18 6h3M3 12h3M12 12h9M3 18h9M18 18h3"/>
@@ -21,31 +22,47 @@
       </svg>
     </button>
   </header>
-  <p id="problem" class="notice" hidden></p>
+  <p id="message" class="notice" role="status" hidden></p>
 
   <main>
     <div id="devices"></div>
+
     <section id="empty" class="hero">
       <img src="logo.svg" alt="">
-      <h2>Bring your books over</h2>
-      <p>Connect your PC or phone. Its files show up here, ready to download.</p>
-      <button id="connect-first" class="primary big">Connect device</button>
-      <p class="hint"><a href="send.html">Send files from this device instead</a></p>
+      <h2>Bring your files over</h2>
+      <p>Link your other device once. Then share files in both directions.</p>
+      <button id="link-first" class="primary big">Link device</button>
+      <p class="hint"><button id="join-first" class="text">Enter or scan a device code</button></p>
+    </section>
+
+    <section id="join" class="hero" hidden>
+      <h2>Link to your other device</h2>
+      <p>Tap "Link device" on the other device. Then type the code it shows, or scan it.</p>
+      <form id="form">
+        <input id="code" class="code" placeholder="ABCD-EFGH" aria-label="Code"
+               maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button id="join-button" class="primary big">Link</button>
+        <button id="camera-start" class="big" type="button">Scan QR code</button>
+      </form>
+      <div id="camera" hidden>
+        <video id="video" playsinline muted></video>
+        <button id="stop">Stop camera</button>
+      </div>
     </section>
   </main>
 
   <div id="modal" class="overlay" hidden>
     <div class="modal" role="dialog" aria-labelledby="modal-title">
-      <h2 id="modal-title">Connect device</h2>
+      <h2 id="modal-title">Link device</h2>
       <p id="wait">Getting a code...</p>
       <div id="pair" hidden>
-        <p>Scan this with your phone or webcam.</p>
+        <p>Scan this with your other device.</p>
         <img id="qr" alt="QR code">
-        <p id="code" class="code"></p>
+        <p id="code-shown" class="code"></p>
         <p>No camera? Open this page and type the code:<br><b id="url"></b></p>
       </div>
       <div class="other">
-        <p>Send files from this device instead</p>
+        <p>Use a code from the other device instead</p>
         <button id="scan">Scan QR code</button>
         <button id="enter">Enter device code</button>
       </div>
@@ -54,10 +71,17 @@
   </div>
 
   <script src="lib/qrcode.js"></script>
+  <script src="lib/jsQR.js"></script>
   <script src="lib/peerjs.min.js"></script>
   <script src="relay.js"></script>
   <script src="config.js"></script>
   <script src="common.js"></script>
-  <script src="reader.js"></script>
+  <script src="tree.js"></script>
+  <script src="inbox.js"></script>
+  <script src="share.js"></script>
+  <script src="panel.js"></script>
+  <script src="station.js"></script>
+  <script src="links.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

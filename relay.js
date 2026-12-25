@@ -1,11 +1,12 @@
 // A second way for the devices to find each other, without the PeerJS server.
 // Uses public MQTT relays. They pass on short messages, never files.
-// All messages are encrypted with a key made from the code.
+// Each device listens on its own topic. Topic and key are made from its address,
+// so only devices that know the address can send to it or read it.
 // For PeerJS this looks like a normal connection to its own server.
 (function () {
   var RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
   var FAKE_HOST = 'relay.invalid'; // Never a real address.
-  var KEY_ROUNDS = 200000; // Makes guessing the code slow.
+  var KEY_ROUNDS = 200000; // Makes guessing a short code slow.
   var PING_TIME = 25000;
   var OPEN_TIMEOUT = 10000;
 
@@ -92,8 +93,8 @@
       if (socket.readyState === 1) socket.send(mqttPacket(0xC0, []));
     }, PING_TIME);
     return {
-      publish: function (bytes) {
-        if (socket.readyState === 1) socket.send(mqttPacket(0x30, [mqttText(topic), bytes]));
+      publish: function (item) {
+        if (socket.readyState === 1) socket.send(mqttPacket(0x30, [mqttText(item.topic), item.bytes]));
       },
       close: function () {
         clearInterval(ping);
@@ -105,8 +106,15 @@
 
   // --- Encryption ---
 
-  function makeKeys(code) {
-    return crypto.subtle.importKey('raw', utf8(code), 'PBKDF2', false, ['deriveBits']).then(function (base) {
+  var knownKeys = {};
+
+  function getKeys(id) {
+    knownKeys[id] = knownKeys[id] || makeKeys(id);
+    return knownKeys[id];
+  }
+
+  function makeKeys(id) {
+    return crypto.subtle.importKey('raw', utf8(id), 'PBKDF2', false, ['deriveBits']).then(function (base) {
       var how = { name: 'PBKDF2', hash: 'SHA-256', salt: utf8('transfer-buddy'), iterations: KEY_ROUNDS };
       return crypto.subtle.deriveBits(how, base, 384);
     }).then(function (bits) {
@@ -148,6 +156,10 @@
     self.readyState = 0;
     self.onopen = self.onmessage = self.onclose = null;
 
+    function isFresh(item) {
+      return Date.now() - item.time < 20000;
+    }
+
     function emit(message) {
       if (self.readyState === 1 && self.onmessage) self.onmessage({ data: JSON.stringify(message) });
     }
@@ -175,27 +187,28 @@
 
     self.send = function (text) {
       var message = JSON.parse(text);
-      if (message.type === 'HEARTBEAT') return;
+      if (message.type === 'HEARTBEAT' || !message.dst) return;
       message.src = ownId;
       work = work.then(function () {
-        return encrypt(keys.key, { id: randomText(), message: message });
-      }).then(function (bytes) {
-        sent.push({ bytes: bytes, time: Date.now() });
-        relays.forEach(function (relay) { if (relay.ready) relay.publish(bytes); });
-      });
+        return getKeys(message.dst);
+      }).then(function (target) {
+        return encrypt(target.key, { id: randomText(), message: message }).then(function (bytes) {
+          var item = { topic: target.topic, bytes: bytes, time: Date.now() };
+          sent = sent.filter(isFresh).concat(item);
+          relays.forEach(function (relay) { if (relay.ready) relay.publish(item); });
+        });
+      }).catch(function () {});
     };
     self.close = stop;
 
-    makeKeys(query.get('key')).then(function (result) {
+    getKeys(ownId).then(function (result) {
       if (self.readyState === 3) return;
       keys = result;
       RELAYS.forEach(function (address) {
         var relay = openRelay(address, keys.topic, function () {
           relay.ready = true;
           // This relay is late. Send it the last messages too.
-          sent.forEach(function (item) {
-            if (Date.now() - item.time < 20000) relay.publish(item.bytes);
-          });
+          sent.filter(isFresh).forEach(relay.publish);
           if (self.readyState !== 0) return;
           clearTimeout(timer);
           self.readyState = 1;
@@ -222,7 +235,5 @@
   window.canUseRelays = typeof TextEncoder !== 'undefined' && !!(window.crypto && crypto.subtle);
   if (window.canUseRelays) window.WebSocket = PatchedWebSocket;
 
-  window.relayOptions = function (code) {
-    return { host: FAKE_HOST, port: 443, path: '/', secure: true, key: code };
-  };
+  window.RELAY_OPTIONS = { host: FAKE_HOST, port: 443, path: '/', secure: true };
 })();

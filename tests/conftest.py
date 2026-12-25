@@ -93,7 +93,13 @@ class FakePeerServer:
                 socket.send(json.dumps({"type": "EXPIRE", "src": message["dst"], "dst": own_id}))
 
         socket.on_message(on_message)
-        socket.on_close(lambda *_: self.peers.pop(own_id, None))
+
+        def on_close(*_):
+            # After a reload, a newer socket may use the same id.
+            if self.peers.get(own_id) is socket:
+                del self.peers[own_id]
+
+        socket.on_close(on_close)
         socket.send('{"type":"OPEN"}')
 
 

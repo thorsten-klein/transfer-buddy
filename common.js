@@ -1,4 +1,4 @@
-// Shared by both pages. Old-style JavaScript, for old e-reader browsers.
+// Small helpers. Old-style JavaScript, for old browsers.
 var ID_PREFIX = 'transfer-buddy-';
 var CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // No 0, O, 1, I, L.
 var CODE_LENGTH = 8;
@@ -20,7 +20,7 @@ function button(text, onClick, className) {
   return node;
 }
 
-// A small book cover with the file type on it.
+// A small cover with the file type on it.
 function cover(name) {
   var dot = name.lastIndexOf('.');
   var type = dot > 0 ? name.slice(dot + 1, dot + 5) : 'file';
@@ -44,14 +44,47 @@ function formatCode(code) {
   return code.slice(0, 4) + '-' + code.slice(4);
 }
 
+function deviceName() {
+  var names = ['iPhone', 'iPad', 'Android', 'Windows', 'Mac', 'Linux'];
+  return names.filter(function (name) { return navigator.userAgent.indexOf(name) >= 0; })[0] || 'Device';
+}
+
+function randomId() {
+  var bytes = crypto.getRandomValues(new Uint8Array(12));
+  return Array.prototype.map.call(bytes, function (b) { return (b + 256).toString(16).slice(1); }).join('');
+}
+
+// Kept in this browser until it is removed.
+function saveState(key, value) {
+  try {
+    if (value) localStorage.setItem(key, JSON.stringify(value));
+    else localStorage.removeItem(key);
+  } catch (error) {
+    // No storage: the links are gone after a reload.
+  }
+}
+
+function loadState(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch (error) {
+    return null;
+  }
+}
+
+// Coming back with the browser's back button: the old connections are dead.
+window.addEventListener('pageshow', function (event) {
+  if (event.persisted) location.reload();
+});
+
 function canConnect() {
   return typeof Peer !== 'undefined' && typeof RTCPeerConnection !== 'undefined';
 }
 
 // The ways to find the other device. The local server needs no second way.
-function getRoutes(code) {
+function getRoutes() {
   var routes = [PEER_OPTIONS];
-  if (!PEER_OPTIONS.host && canUseRelays) routes.push(relayOptions(code));
+  if (!PEER_OPTIONS.host && canUseRelays) routes.push(RELAY_OPTIONS);
   return routes;
 }
 
@@ -101,7 +134,7 @@ function openSettings() {
 
   box.appendChild(el('h2', '', 'Settings'));
   box.appendChild(reload);
-  box.appendChild(el('p', 'hint', 'Gets the newest version. This ends all connections.'));
+  box.appendChild(el('p', 'hint', 'Gets the newest version. Linked devices connect again by themselves.'));
   box.appendChild(button('Close', function () { document.body.removeChild(overlay); }));
   box.appendChild(facts);
   overlay.appendChild(box);

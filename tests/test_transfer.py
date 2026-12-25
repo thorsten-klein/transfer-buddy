@@ -53,145 +53,109 @@ FAKE_CAMERA = """
 """
 
 
-def show_code(reader):
-    reader.locator("#connect:visible, #connect-first:visible").click()
-    expect(reader.locator("#pair")).to_be_visible(timeout=10000)
-    return reader.locator("#code").inner_text()
+def show_code(page):
+    page.locator("#link:visible, #link-first:visible").click()
+    expect(page.locator("#pair")).to_be_visible(timeout=10000)
+    return page.locator("#code-shown").inner_text()
 
 
-def pair(reader, open_page, base="", **options):
-    code = show_code(reader).replace("-", "")
-    sender = open_page(f"{base}/send.html#{code}", **options)
-    expect(sender.locator("#share")).to_be_visible(timeout=25000)
-    expect(reader.locator("#modal")).to_be_hidden()
-    return sender
+def expect_connected(page, count=1):
+    expect(page.locator(".state[data-state=on]")).to_have_count(count, timeout=25000)
 
 
-def row(page, name):
-    return page.locator(".list li").filter(has=page.get_by_text(name, exact=True))
+def pair(host, open_page, base="", **options):
+    """Link a new device to the host. Returns its page."""
+    before = host.locator(".device").count()
+    code = show_code(host).replace("-", "")
+    guest = open_page(f"{base}/#{code}", **options)
+    expect_connected(guest)
+    expect(host.locator("#modal")).to_be_hidden()
+    expect(host.locator(".device")).to_have_count(before + 1)
+    return guest
 
 
-def download(reader, name):
-    with reader.expect_download() as info:
-        row(reader, name).get_by_role("button").click()
+def row(page, name, part="received"):
+    return page.locator(f".{part} .list li").filter(has=page.get_by_text(name, exact=True))
+
+
+def names(page, part="received"):
+    return page.locator(f".{part} .list .name")
+
+
+def download(page, name):
+    with page.expect_download() as info:
+        row(page, name).get_by_role("button").click()
     assert info.value.suggested_filename == name
     return info.value.path().read_bytes()
 
 
+def share(page, *files):
+    page.locator(".file-input").set_input_files(list(files))
+
+
 @pytest.fixture
-def reader(open_page):
+def host(open_page):
     return open_page("/")
 
 
-# --- Pairing ---
+# --- Linking ---
 
-def test_pair_by_typed_code(reader, open_page):
-    code = show_code(reader)
+def test_link_by_typed_code(host, open_page):
+    code = show_code(host)
     assert re.fullmatch(r"[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}", code)
-    sender = open_page("/send.html")
-    sender.locator("#code").fill(code.lower())
-    sender.locator("#connect").click()
-    expect(sender.locator("#share")).to_be_visible(timeout=15000)
-    expect(reader.locator(".device")).to_have_count(1)
+    guest = open_page("/")
+    guest.locator("#join-first").click()
+    guest.locator("#code").press_sequentially(code.lower().replace("-", ""))
+    guest.locator("#join-button").click()
+    expect_connected(guest)
+    expect_connected(host)
+    expect(guest.locator("#join")).to_be_hidden()
 
 
-def test_pair_by_camera(reader, open_page):
-    show_code(reader)
+def test_link_by_camera(host, open_page):
+    show_code(host)
     phone = open_page("/", init_script=FAKE_CAMERA)
-    phone.evaluate("picture => { window.name = picture; }", reader.locator("#qr").get_attribute("src"))
+    phone.evaluate("picture => { window.name = picture; }", host.locator("#qr").get_attribute("src"))
     show_code(phone)
     phone.locator("#scan").click()
-    expect(phone.locator("#share")).to_be_visible(timeout=20000)
-    expect(reader.locator(".device")).to_have_count(1)
+    expect_connected(phone)
+    expect_connected(host)
 
 
-def test_enter_code_button_opens_code_field(reader):
-    show_code(reader)
-    reader.locator("#enter").click()
-    expect(reader).to_have_url(re.compile(r"/send\.html$"))
-    expect(reader.locator("#code")).to_be_focused()
+def test_old_send_page_still_works(host, open_page):
+    code = show_code(host).replace("-", "")
+    expect_connected(open_page(f"/send.html#{code}"))
 
 
-def test_enter_code_button_keeps_connected_page(reader, open_page):
-    pair(reader, open_page)
-    show_code(reader)
-    with reader.context.expect_page() as info:
-        reader.locator("#enter").click()
-    with info.value.expect_event("close"):
-        # Click a bit later. The tab closes at once, and that would break a normal click.
-        info.value.evaluate("setTimeout(() => document.getElementById('back').click(), 100)")
-    expect(reader.locator(".device")).to_have_count(1)
+def test_enter_code_button_opens_code_field(host):
+    show_code(host)
+    host.locator("#enter").click()
+    expect(host.locator("#code")).to_be_focused()
+    expect(host.locator("#modal")).to_be_hidden()
+    host.locator("#back").click()
+    expect(host.locator("#link-first")).to_be_visible()
 
 
-def test_back_to_start_page(open_page):
-    sender = open_page("/send.html")
-    sender.locator("#back").click()
-    expect(sender.locator("#connect-first")).to_be_visible()
+@pytest.mark.parametrize("script", [LOSE_FIRST_MESSAGE, DEAD_FIRST_CONNECTION])
+def test_linking_survives_problems_on_the_guest(host, open_page, script):
+    pair(host, open_page, init_script=script)
+    expect_connected(host)
 
 
-def test_title_opens_main_page(open_page):
-    sender = open_page("/send.html")
-    sender.locator("#home").click()
-    expect(sender.locator("#connect-first")).to_be_visible()
+@pytest.mark.parametrize("script", [LOSE_FIRST_MESSAGE, DEAD_FIRST_CONNECTION])
+def test_linking_survives_problems_on_the_host(open_page, books, script):
+    host = open_page("/", init_script=script)
+    guest = pair(host, open_page)
+    share(guest, books / "note.txt")
+    assert download(host, "note.txt") == b"hello"
 
 
-def test_title_asks_before_it_ends_a_connection(reader, open_page):
-    sender = pair(reader, open_page)
-    sender.once("dialog", lambda dialog: dialog.dismiss())
-    sender.locator("#home").click()
-    expect(sender.locator("#share")).to_be_visible()
-    expect(reader.locator(".device")).to_have_count(1)
-
-    sender.once("dialog", lambda dialog: dialog.accept())
-    sender.locator("#home").click()
-    expect(sender.locator("#connect-first")).to_be_visible()
-    expect(reader.locator("#empty")).to_be_visible(timeout=15000)
-
-
-def test_title_on_main_page_keeps_connections(reader, open_page, books):
-    sender = pair(reader, open_page)
-    sender.locator("#folder").set_input_files(books)
-    row(reader, "Books").get_by_role("button").click()
-    expect(reader.locator(".path")).to_be_visible()
-    reader.locator("#home").click()
-    expect(reader.locator(".path")).to_have_count(0)
-    expect(row(reader, "Books")).to_be_visible()
-
-
-def test_back_is_hidden_while_connected(reader, open_page):
-    sender = pair(reader, open_page)
-    expect(sender.locator("#back")).to_be_hidden()
-    sender.locator("#disconnect").click()
-    expect(sender.locator("#back")).to_be_visible()
-
-
-def test_pairing_survives_a_lost_message(reader, open_page):
-    pair(reader, open_page, init_script=LOSE_FIRST_MESSAGE)
-
-
-def test_pairing_survives_a_lost_answer(open_page):
-    pair(open_page("/", init_script=LOSE_FIRST_MESSAGE), open_page)
-
-
-def test_pairing_survives_a_dead_connection(reader, open_page):
-    pair(reader, open_page, init_script=DEAD_FIRST_CONNECTION)
-    expect(reader.locator(".device")).to_have_count(1)
-
-
-def test_pairing_survives_dead_answers(open_page, books):
-    reader = open_page("/", init_script=DEAD_FIRST_CONNECTION)
-    sender = pair(reader, open_page)
-    expect(reader.locator(".device")).to_have_count(1)
-    sender.locator("#files").set_input_files(books / "note.txt")
-    assert download(reader, "note.txt") == b"hello"
-
-
-def test_refused_when_code_is_not_on_screen(reader, open_page):
-    code = show_code(reader).replace("-", "")
-    reader.locator("#close").click()
-    sender = open_page(f"/send.html#{code}")
-    expect(sender.locator("#message")).to_contain_text("on the e-reader first", timeout=15000)
-    expect(reader.locator(".device")).to_have_count(0)
+def test_refused_when_code_is_not_on_screen(host, open_page):
+    code = show_code(host).replace("-", "")
+    host.locator("#close").click()
+    guest = open_page(f"/#{code}")
+    expect(guest.locator("#message")).to_contain_text("on the other device first", timeout=15000)
+    expect(host.locator(".device")).to_have_count(0)
 
 
 @pytest.mark.parametrize("code, message", [
@@ -199,15 +163,18 @@ def test_refused_when_code_is_not_on_screen(reader, open_page):
     ("ABCD-EFGH", "Code not found"),
 ])
 def test_wrong_code(open_page, code, message):
-    sender = open_page("/send.html")
-    sender.locator("#code").fill(code)
-    sender.locator("#connect").click()
-    expect(sender.locator("#message")).to_contain_text(message, timeout=20000)
-    expect(sender.locator("#connect")).to_be_enabled()
+    page = open_page("/")
+    page.locator("#join-first").click()
+    page.locator("#code").fill(code)
+    page.locator("#join-button").click()
+    expect(page.locator("#message")).to_contain_text(message, timeout=25000)
+    expect(page.locator("#join-button")).to_be_enabled()
 
 
 def test_code_field_adds_the_dash(open_page):
-    field = open_page("/send.html").locator("#code")
+    page = open_page("/")
+    page.locator("#join-first").click()
+    field = page.locator("#code")
     field.press_sequentially("abc")
     expect(field).to_have_value("ABC")
     field.press_sequentially("d")
@@ -233,56 +200,189 @@ def test_code_field_adds_the_dash(open_page):
     expect(field).to_have_value("AXCD-EFGH")
 
 
-def test_busy_server_shows_message_and_recovers(reader, peer_server):
+def test_busy_server_shows_message_and_recovers(host, peer_server):
     peer_server.blocked = peer_server.relays_blocked = True
-    reader.locator("#connect-first").click()
-    expect(reader.locator("#wait")).to_contain_text("busy")
+    host.locator("#link-first").click()
+    expect(host.locator("#wait")).to_contain_text("busy")
     peer_server.blocked = False
-    expect(reader.locator("#pair")).to_be_visible(timeout=15000)
+    expect(host.locator("#pair")).to_be_visible(timeout=15000)
+
+
+# --- Links stay ---
+
+@pytest.mark.parametrize("who", ["host", "guest", "both"])
+def test_reload_keeps_the_link(host, open_page, books, who):
+    guest = pair(host, open_page)
+    share(guest, books / "note.txt")
+    expect(row(host, "note.txt")).to_be_visible()
+    if who != "guest":
+        host.reload()
+    if who != "host":
+        guest.reload()
+    expect_connected(host)
+    expect_connected(guest)
+    expect(host.locator(".device")).to_have_count(1)
+    if who == "host":
+        # The guest still shares its files.
+        assert download(host, "note.txt") == b"hello"
+    share(guest, books / "empty.txt")
+    assert download(host, "empty.txt") == b""
+
+
+@pytest.mark.parametrize("first", ["host", "guest"])
+def test_link_works_after_both_pages_were_closed(host, open_page, first):
+    guest = pair(host, open_page)
+    contexts = {"host": host.context, "guest": guest.context}
+    second = "guest" if first == "host" else "host"
+    host.close()
+    guest.close()
+    pages = {}
+    for name in (first, second):
+        pages[name] = contexts[name].new_page()
+        pages[name].goto("/")
+        if name == first:
+            expect(pages[name].locator(".state")).to_contain_text("Not connected")
+            expect(pages[name].locator(".shared")).to_be_hidden()
+            pages[name].wait_for_timeout(1500)
+    expect_connected(pages["host"])
+    expect_connected(pages["guest"])
+
+
+@pytest.mark.parametrize("who", ["host", "guest"])
+@pytest.mark.parametrize("script", [None, IGNORE_CLOSE])
+def test_disconnect_and_connect_again(open_page, who, script):
+    host = open_page("/", init_script=script)
+    guest = pair(host, open_page, init_script=script)
+    page, other = (host, guest) if who == "host" else (guest, host)
+    page.locator(".toggle").click()
+    for one in (page, other):
+        expect(one.locator(".state")).to_contain_text("Not connected")
+        expect(one.locator(".received")).to_be_hidden()
+    # It stays disconnected, also after a reload of the other side.
+    other.reload()
+    other.wait_for_timeout(2500)
+    expect(page.locator(".state[data-state=on]")).to_have_count(0)
+
+    page.locator(".toggle").click()
+    expect_connected(page)
+    expect_connected(other)
+
+
+@pytest.mark.parametrize("who", ["host", "guest"])
+def test_unlink_removes_the_device_on_both_sides(host, open_page, who):
+    guest = pair(host, open_page)
+    page, other = (host, guest) if who == "host" else (guest, host)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator(".unlink").click()
+    for one in (page, other):
+        expect(one.locator(".device")).to_have_count(0)
+        expect(one.locator("#empty")).to_be_visible()
+    expect(other.locator("#message")).to_contain_text("was unlinked")
+    other.reload()
+    expect(other.locator("#empty")).to_be_visible()
+
+
+def test_unlink_while_the_other_device_is_away(host, open_page):
+    guest = pair(host, open_page)
+    context = guest.context
+    guest.close()
+    expect(host.locator(".state")).to_contain_text("Not connected")
+    host.once("dialog", lambda dialog: dialog.accept())
+    host.locator(".unlink").click()
+    expect(host.locator(".device")).to_have_count(0)
+    guest = context.new_page()
+    guest.goto("/")
+    expect(guest.locator("#message")).to_contain_text("was unlinked", timeout=15000)
+    expect(guest.locator(".device")).to_have_count(0)
+
+
+def test_newest_tab_takes_over(host, open_page):
+    guest = pair(host, open_page)
+    second = host.context.new_page()
+    second.goto("/")
+    expect_connected(second)
+    expect(host.locator("#message")).to_contain_text("another tab")
+    expect_connected(host, 0)
+    expect_connected(guest)
 
 
 # --- Files ---
 
-def test_browse_and_download_folder(reader, open_page, books):
-    sender = pair(reader, open_page)
-    sender.locator("#folder").set_input_files(books)
-    expect(row(sender, "Books")).to_contain_text("3 files")
+def test_transfer_in_both_directions(host, open_page, books):
+    guest = pair(host, open_page)
+    share(guest, books / "note.txt")
+    share(host, books / "Fantasy" / "dragon.epub")
+    big = (books / "Fantasy" / "dragon.epub").read_bytes()
+    assert download(host, "note.txt") == b"hello"
+    assert download(guest, "dragon.epub") == big
+    expect(names(host, "shared")).to_have_text(["dragon.epub"])
+    expect(names(guest, "shared")).to_have_text(["note.txt"])
 
-    row(reader, "Books").get_by_role("button").click()
-    expect(reader.locator(".list .name")).to_have_text(["Fantasy", "empty.txt", "note.txt"])
-    assert download(reader, "note.txt") == b"hello"
-    assert download(reader, "empty.txt") == b""
-
-    row(reader, "Fantasy").get_by_role("button").click()
-    expect(reader.locator(".path")).to_contain_text("Books / Fantasy")
-    assert download(reader, "dragon.epub") == (books / "Fantasy" / "dragon.epub").read_bytes()
-    expect(row(reader, "dragon.epub").get_by_role("button")).to_have_text("Save again")
-
-    reader.get_by_role("button", name="Back").click()
-    expect(row(reader, "note.txt")).to_be_visible()
+    # Both at the same time.
+    share(guest, books / "Fantasy" / "dragon.epub")
+    expect(row(host, "dragon.epub")).to_be_visible()
+    with host.expect_download() as at_host, guest.expect_download() as at_guest:
+        row(host, "dragon.epub").get_by_role("button").click()
+        row(guest, "dragon.epub").get_by_role("button").click()
+    assert at_host.value.path().read_bytes() == big
+    assert at_guest.value.path().read_bytes() == big
 
 
-def test_drop_files_and_folders(reader, open_page, books):
-    sender = pair(reader, open_page)
-    box = sender.locator("#drop").bounding_box()
-    chrome = sender.context.new_cdp_session(sender)
+def test_files_are_shared_with_one_device_only(host, open_page, books):
+    first = pair(host, open_page)
+    second = pair(host, open_page)
+    expect_connected(host, 2)
+    host.locator(".device").first.locator(".file-input").set_input_files(books / "note.txt")
+    expect(row(first, "note.txt")).to_be_visible()
+    second.wait_for_timeout(500)
+    expect(names(second)).to_have_count(0)
+
+
+def test_browse_and_download_folder(host, open_page, books):
+    guest = pair(host, open_page)
+    guest.locator(".folder-input").set_input_files(books)
+    expect(row(guest, "Books", "shared")).to_contain_text("3 files")
+    expect(row(host, "Books")).to_contain_text("3 files")
+
+    row(host, "Books").get_by_role("button").click()
+    expect(names(host)).to_have_text(["Fantasy", "empty.txt", "note.txt"])
+    assert download(host, "note.txt") == b"hello"
+    assert download(host, "empty.txt") == b""
+
+    row(host, "Fantasy").get_by_role("button").click()
+    expect(host.locator(".received .path")).to_contain_text("Books / Fantasy")
+    assert download(host, "dragon.epub") == (books / "Fantasy" / "dragon.epub").read_bytes()
+    expect(row(host, "dragon.epub").get_by_role("button")).to_have_text("Save again")
+
+    host.get_by_role("button", name="Back").click()
+    expect(row(host, "note.txt")).to_be_visible()
+
+    # The own files can be browsed too.
+    row(guest, "Books", "shared").locator(".folder").click()
+    expect(names(guest, "shared")).to_have_text(["Fantasy", "empty.txt", "note.txt"])
+
+
+def test_drop_files_and_folders(host, open_page, books):
+    guest = pair(host, open_page)
+    box = guest.locator(".drop").bounding_box()
+    chrome = guest.context.new_cdp_session(guest)
     for step in ("dragEnter", "dragOver", "drop"):
         chrome.send("Input.dispatchDragEvent", {
             "type": step, "x": box["x"] + 20, "y": box["y"] + 20,
             "data": {"items": [], "files": [str(books), str(books / "note.txt")], "dragOperationsMask": 1},
         })
-    expect(reader.locator(".list .name")).to_have_text(["Books", "note.txt"])
+    expect(names(host)).to_have_text(["Books", "note.txt"])
 
     # The dropped folder stays in sync.
-    expect(row(sender, "Books")).to_contain_text("auto-sync")
+    expect(row(guest, "Books", "shared")).to_contain_text("auto-sync")
     (books / "later.txt").write_text("new")
-    row(reader, "Books").get_by_role("button").click()
-    assert download(reader, "later.txt") == b"new"
+    row(host, "Books").get_by_role("button").click()
+    assert download(host, "later.txt") == b"new"
 
 
-def test_chosen_folder_stays_in_sync(reader, open_page):
+def test_chosen_folder_stays_in_sync(host, open_page):
     # A real folder in the browser's own storage. Tests can't use the system window.
-    sender = pair(reader, open_page, init_script="""
+    guest = pair(host, open_page, init_script="""
       window.testFolder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Books', { create: true });
       window.showDirectoryPicker = window.testFolder;
       window.writeBook = async (name, text) => {
@@ -291,100 +391,89 @@ def test_chosen_folder_stays_in_sync(reader, open_page):
         await file.close();
       };
     """)
-    sender.evaluate("writeBook('one.txt', 'first')")
-    sender.locator("#pick-folder").click()
-    row(reader, "Books").get_by_role("button").click()
-    names = reader.locator(".list .name")
-    expect(names).to_have_text(["one.txt"])
-    assert download(reader, "one.txt") == b"first"
+    guest.evaluate("writeBook('one.txt', 'first')")
+    guest.locator(".pick-folder").click()
+    row(host, "Books").get_by_role("button").click()
+    listed = names(host)
+    expect(listed).to_have_text(["one.txt"])
+    assert download(host, "one.txt") == b"first"
 
-    sender.evaluate("writeBook('two.txt', 'second')")
-    expect(names).to_have_text(["one.txt", "two.txt"], timeout=10000)
+    guest.evaluate("writeBook('two.txt', 'second')")
+    expect(listed).to_have_text(["one.txt", "two.txt"], timeout=10000)
     # Files that did not change keep their state.
-    expect(row(reader, "one.txt").get_by_role("button")).to_have_text("Save again")
+    expect(row(host, "one.txt").get_by_role("button")).to_have_text("Save again")
 
-    sender.evaluate("writeBook('one.txt', 'changed text')")
-    expect(row(reader, "one.txt").get_by_role("button")).to_have_text("Download", timeout=10000)
-    assert download(reader, "one.txt") == b"changed text"
+    guest.evaluate("writeBook('one.txt', 'changed text')")
+    expect(row(host, "one.txt").get_by_role("button")).to_have_text("Download", timeout=10000)
+    assert download(host, "one.txt") == b"changed text"
 
-    sender.evaluate("testFolder().then((folder) => folder.removeEntry('two.txt'))")
-    expect(names).to_have_text(["one.txt"], timeout=10000)
+    guest.evaluate("testFolder().then((folder) => folder.removeEntry('two.txt'))")
+    expect(listed).to_have_text(["one.txt"], timeout=10000)
 
-    row(sender, "Books").get_by_role("button").click()
-    expect(reader.locator(".list li")).to_have_count(0)
-    sender.wait_for_timeout(3500)
-    expect(sender.locator("#list li")).to_have_count(0)
-
-
-def test_remove_file(reader, open_page, books):
-    sender = pair(reader, open_page)
-    sender.locator("#files").set_input_files([books / "note.txt", books / "empty.txt"])
-    expect(reader.locator(".list li")).to_have_count(2)
-    row(sender, "note.txt").get_by_role("button").click()
-    expect(reader.locator(".list .name")).to_have_text(["empty.txt"])
+    row(guest, "Books", "shared").get_by_role("button", name="Remove").click()
+    expect(host.locator(".received .list li")).to_have_count(0)
+    guest.wait_for_timeout(3500)
+    expect(guest.locator(".shared .list li")).to_have_count(0)
 
 
-def test_long_list_is_split(reader, open_page):
-    sender = pair(reader, open_page)
-    sender.locator("#files").set_input_files([
+def test_remove_file(host, open_page, books):
+    guest = pair(host, open_page)
+    guest.locator(".file-input").set_input_files([books / "note.txt", books / "empty.txt"])
+    expect(host.locator(".received .list li")).to_have_count(2)
+    row(guest, "note.txt", "shared").get_by_role("button").click()
+    expect(names(host)).to_have_text(["empty.txt"])
+
+
+def test_long_list_is_split(host, open_page):
+    guest = pair(host, open_page)
+    guest.locator(".file-input").set_input_files([
         {"name": f"book{i:02}.txt", "mimeType": "text/plain", "buffer": b"x"} for i in range(60)
     ])
-    expect(reader.locator(".list li")).to_have_count(50)
-    reader.get_by_role("button", name="Show more").click()
-    expect(reader.locator(".list li")).to_have_count(60)
+    expect(host.locator(".received .list li")).to_have_count(50)
+    host.get_by_role("button", name="Show more").click()
+    expect(host.locator(".received .list li")).to_have_count(60)
 
 
-# --- Many devices ---
+# --- Page ---
 
-def test_two_devices_and_disconnect(reader, open_page, books):
-    first = pair(reader, open_page)
-    second = pair(reader, open_page)
-    second.locator("#files").set_input_files(books / "note.txt")
-    expect(reader.locator(".device")).to_have_count(2)
-
-    reader.get_by_role("button", name="Disconnect").first.click()
-    expect(first.locator("#join")).to_be_visible(timeout=15000)
-    expect(reader.locator(".device")).to_have_count(1)
-    assert download(reader, "note.txt") == b"hello"
-
-    second.locator("#disconnect").click()
-    expect(reader.locator("#empty")).to_be_visible(timeout=15000)
-
-
-def test_disconnect_on_reader_reaches_the_other_device(open_page):
-    reader = open_page("/", init_script=IGNORE_CLOSE)
-    sender = pair(reader, open_page)
-    reader.get_by_role("button", name="Disconnect").click()
-    expect(sender.locator("#join")).to_be_visible()
-    expect(sender.locator("#message")).to_have_text("The e-reader ended the connection.")
+def test_title_leaves_code_field_and_folders(host, open_page, books):
+    guest = pair(host, open_page)
+    guest.locator(".folder-input").set_input_files(books)
+    row(host, "Books").get_by_role("button").click()
+    expect(host.locator(".path")).to_be_visible()
+    host.locator("#home").click()
+    expect(host.locator(".path")).to_have_count(0)
+    show_code(host)
+    host.locator("#enter").click()
+    expect(host.locator("#devices")).to_be_hidden()
+    host.locator("#home").click()
+    expect(row(host, "Books")).to_be_visible()
+    expect_connected(host)
 
 
-def test_disconnect_on_sender_reaches_the_reader(reader, open_page):
-    sender = pair(reader, open_page, init_script=IGNORE_CLOSE)
-    sender.locator("#disconnect").click()
-    expect(reader.locator("#empty")).to_be_visible()
-
-
-@pytest.mark.parametrize("path", ["/", "/send.html"])
-def test_fits_on_a_small_screen(open_page, path):
-    page = open_page(path)
-    page.set_viewport_size({"width": 340, "height": 600})
-    assert page.evaluate("document.documentElement.scrollWidth") <= 340
+def test_fits_on_a_small_screen(host, open_page, books):
+    guest = pair(host, open_page)
+    share(guest, books / "note.txt")
+    for page in (host, guest, open_page("/")):
+        page.set_viewport_size({"width": 340, "height": 600})
+        assert page.evaluate("document.documentElement.scrollWidth") <= 340
 
 
 # --- Local server ---
 
 def test_local_server_connects_devices_itself(open_page, local_url, peer_server, books):
     peer_server.blocked = peer_server.relays_blocked = True  # No public server may be needed.
-    reader = open_page(local_url)
-    sender = pair(reader, open_page, base=local_url)
-    sender.locator("#files").set_input_files(books / "note.txt")
-    assert download(reader, "note.txt") == b"hello"
+    host = open_page(local_url)
+    guest = pair(host, open_page, base=local_url)
+    share(guest, books / "note.txt")
+    assert download(host, "note.txt") == b"hello"
+    host.reload()
+    expect_connected(host)
 
 
 def test_local_server_reports_unknown_code(open_page, local_url):
-    sender = open_page(f"{local_url}/send.html#ABCDEFGH")
-    expect(sender.locator("#message")).to_contain_text("Code not found", timeout=15000)
+    page = open_page(f"{local_url}/#ABCDEFGH")
+    expect(page.locator("#message")).to_contain_text("Code not found", timeout=15000)
 
 
 @pytest.mark.parametrize("path", ["/.git/config", "/.gitignore", "/lib/../.git/config", "/%2egit/config"])
@@ -404,8 +493,7 @@ def test_settings_show_connection_facts(open_page, local_url):
     expect(page.locator("dl")).to_have_count(0)
 
 
-@pytest.mark.parametrize("name", ["index.html", "send.html"])
-def test_reload_page_skips_the_cache(new_context, tmp_path, name):
+def test_reload_page_skips_the_cache(new_context, tmp_path):
     site = tmp_path / "site"
     shutil.copytree(ROOT, site, ignore=shutil.ignore_patterns(".*", "tests"))
 
@@ -417,10 +505,10 @@ def test_reload_page_skips_the_cache(new_context, tmp_path, name):
     with run_server(CachingHandler, site) as url:
         # No fake server here: it would turn off the browser cache.
         page = new_context().new_page()
-        page.goto(f"{url}/{name}")
+        page.goto(f"{url}/index.html")
         with open(site / "common.js", "a") as file:
             file.write("\nvar isNew = true;\n")
-        page.goto(f"{url}/{name}?again")
+        page.goto(f"{url}/index.html?again")
         assert page.evaluate("typeof isNew") == "undefined"  # Old file from the cache.
 
         page.locator("#settings").click()
@@ -429,36 +517,8 @@ def test_reload_page_skips_the_cache(new_context, tmp_path, name):
         assert page.evaluate("isNew") is True
 
 
-@pytest.mark.parametrize("path", ["/", "/send.html"])
-def test_reload_button_needs_no_scrolling(open_page, path):
-    page = open_page(path)
+def test_reload_button_needs_no_scrolling(open_page):
+    page = open_page("/")
     page.set_viewport_size({"width": 340, "height": 400})
     page.locator("#settings").click()
     expect(page.get_by_role("button", name="Reload page")).to_be_in_viewport(ratio=1)
-
-
-# --- Public relays, if PeerJS does not work ---
-
-def test_relays_replace_peerjs(reader, open_page, peer_server, books):
-    peer_server.blocked = True
-    sender = pair(reader, open_page)
-    sender.locator("#files").set_input_files(books / "note.txt")
-    assert download(reader, "note.txt") == b"hello"
-    # The relays see no readable text.
-    assert peer_server.relayed
-    assert not any(b"OFFER" in data or b"candidate" in data for data in peer_server.relayed)
-
-
-def test_only_one_device_can_use_peerjs(reader, open_page, peer_server):
-    peer_server.blocked = True  # Only the e-reader is blocked.
-    code = show_code(reader).replace("-", "")
-    peer_server.blocked = False
-    sender = open_page(f"/send.html#{code}")
-    expect(sender.locator("#share")).to_be_visible(timeout=15000)
-
-
-def test_relay_connects_two_devices(reader, open_page, peer_server):
-    peer_server.blocked = True
-    pair(reader, open_page)
-    pair(reader, open_page)
-    expect(reader.locator(".device")).to_have_count(2)

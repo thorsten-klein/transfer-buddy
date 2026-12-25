@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Serve the site on port 8077 (set PORT to change it).
-# Prints the network address, to open the site on the e-reader,
-# and a QR code of it, to open the site on a phone.
+# Prints the network address, to open the site on another device,
+# and a QR code of it, to scan it with another device.
 # The server listens on all network interfaces, so other devices in the
 # same network can open the site.
 set -euo pipefail
 cd "$(dirname "$0")"
 PORT="${PORT:-8077}"
 
-# Address the e-reader in the same network can reach.
+# Address other devices in the same network can reach.
 lan_ip() {
   if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
     # WSL: the Windows address (WSL's own address is internal in NAT mode).
@@ -99,12 +99,12 @@ PY
 }
 
 IP="$(lan_ip || true)"
-echo "On this PC:       http://localhost:$PORT/send.html"
+echo "On this device:   http://localhost:$PORT/"
 if [[ -n "$IP" ]]; then
   # Plain HTTP on purpose: a local test server, http.server has no TLS.
   URL="http://$IP:$PORT/"
-  echo "On your e-reader: $URL (same network)"  # NOSONAR
-  echo "On your phone, scan this:"
+  echo "On other devices: $URL (same network)"  # NOSONAR
+  echo "Or scan this:"
   print_qr "$URL" || true
   # WSL in NAT mode: Windows must forward the port to WSL (once, as admin).
   if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
