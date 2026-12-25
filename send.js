@@ -91,6 +91,7 @@
     $('join').hidden = false;
     $('share').hidden = true;
     $('disconnect').hidden = true;
+    $('back').hidden = false;
     $('progress').hidden = true;
     showMessage(text);
   }
@@ -109,6 +110,7 @@
       $('join').hidden = true;
       $('share').hidden = false;
       $('disconnect').hidden = false;
+      $('back').hidden = true;
       showMessage('');
       announce([...shared.values()]);
     } else if (message.t === 'refused') {
@@ -327,6 +329,11 @@
   };
   $('scan').onclick = startCamera;
   $('stop').onclick = stopCamera;
+  $('back').onclick = () => {
+    // Opened in a new tab: the start page is still open in the old one.
+    if (window.opener) window.close();
+    else location.href = 'index.html';
+  };
   $('disconnect').onclick = () => fail('Disconnected.');
   $('pick-files').onclick = () => $('files').click();
   $('pick-folder').onclick = () => $('folder').click();

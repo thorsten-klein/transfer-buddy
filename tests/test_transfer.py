@@ -96,9 +96,24 @@ def test_enter_code_button_opens_code_field(reader):
 def test_enter_code_button_keeps_connected_page(reader, open_page):
     pair(reader, open_page)
     show_code(reader)
-    with reader.context.expect_page():
+    with reader.context.expect_page() as info:
         reader.locator("#enter").click()
+    with info.value.expect_event("close"):
+        info.value.locator("#back").click()
     expect(reader.locator(".device")).to_have_count(1)
+
+
+def test_back_to_start_page(open_page):
+    sender = open_page("/send.html")
+    sender.locator("#back").click()
+    expect(sender.locator("#connect-first")).to_be_visible()
+
+
+def test_back_is_hidden_while_connected(reader, open_page):
+    sender = pair(reader, open_page)
+    expect(sender.locator("#back")).to_be_hidden()
+    sender.locator("#disconnect").click()
+    expect(sender.locator("#back")).to_be_visible()
 
 
 def test_pairing_survives_a_lost_message(reader, open_page):
