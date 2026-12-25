@@ -16,6 +16,9 @@ It is a static website. There is no build step and no own server.
 You can connect many devices. Each one has a "Disconnect" button.
 Keep both pages open. A file is only sent when you tap "Download".
 
+In Chrome and Edge, folders stay in sync. New, changed and deleted files
+show up on the e-reader after a few seconds.
+
 ## Host
 
 Put the files on any static web host, like GitHub Pages.

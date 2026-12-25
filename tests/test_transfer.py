@@ -187,6 +187,48 @@ def test_drop_files_and_folders(reader, open_page, books):
         })
     expect(reader.locator(".list .name")).to_have_text(["Books", "note.txt"])
 
+    # The dropped folder stays in sync.
+    expect(row(sender, "Books")).to_contain_text("auto-sync")
+    (books / "later.txt").write_text("new")
+    row(reader, "Books").get_by_role("button").click()
+    assert download(reader, "later.txt") == b"new"
+
+
+def test_chosen_folder_stays_in_sync(reader, open_page):
+    # A real folder in the browser's own storage. Tests can't use the system window.
+    sender = pair(reader, open_page, init_script="""
+      window.testFolder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Books', { create: true });
+      window.showDirectoryPicker = window.testFolder;
+      window.writeBook = async (name, text) => {
+        const file = await (await (await testFolder()).getFileHandle(name, { create: true })).createWritable();
+        await file.write(text);
+        await file.close();
+      };
+    """)
+    sender.evaluate("writeBook('one.txt', 'first')")
+    sender.locator("#pick-folder").click()
+    row(reader, "Books").get_by_role("button").click()
+    names = reader.locator(".list .name")
+    expect(names).to_have_text(["one.txt"])
+    assert download(reader, "one.txt") == b"first"
+
+    sender.evaluate("writeBook('two.txt', 'second')")
+    expect(names).to_have_text(["one.txt", "two.txt"], timeout=10000)
+    # Files that did not change keep their state.
+    expect(row(reader, "one.txt").get_by_role("button")).to_have_text("Save again")
+
+    sender.evaluate("writeBook('one.txt', 'changed text')")
+    expect(row(reader, "one.txt").get_by_role("button")).to_have_text("Download", timeout=10000)
+    assert download(reader, "one.txt") == b"changed text"
+
+    sender.evaluate("testFolder().then((folder) => folder.removeEntry('two.txt'))")
+    expect(names).to_have_text(["one.txt"], timeout=10000)
+
+    row(sender, "Books").get_by_role("button").click()
+    expect(reader.locator(".list li")).to_have_count(0)
+    sender.wait_for_timeout(3500)
+    expect(sender.locator("#list li")).to_have_count(0)
+
 
 def test_remove_file(reader, open_page, books):
     sender = pair(reader, open_page)

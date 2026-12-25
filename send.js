@@ -4,6 +4,7 @@
   const READ_SIZE = 256 * 1024;
   const WINDOW_SIZE = 1024 * 1024; // Max bytes on the way without an answer.
   const TIMEOUT = 12000;
+  const SYNC_TIME = 3000;
   const SKIP = /^(\..*|Thumbs\.db|desktop\.ini)$/i;
 
   let peer = null;
@@ -17,6 +18,7 @@
   let sending = false;
   let acked = 0;
   let onAck = null;
+  let folders = []; // Folder handles that stay in sync. Only in Chrome and Edge.
   const shared = new Map(); // id -> { id, path, file }
 
   // --- Connection ---
@@ -215,7 +217,8 @@
 
   // Show single files and top folders only.
   function renderList() {
-    const groups = new Map();
+    // Show synced folders even if they are empty.
+    const groups = new Map(folders.map(({ name }) => [`${name}/`, { count: 0, size: 0 }]));
     for (const { path, file } of shared.values()) {
       const slash = path.indexOf('/');
       const key = slash < 0 ? path : path.slice(0, slash + 1);
@@ -227,13 +230,89 @@
     $('list').textContent = '';
     for (const [key, { count, size }] of groups) {
       const isFolder = key.endsWith('/');
+      const synced = folders.some(({ name }) => `${name}/` === key);
+      const details = [formatSize(size)];
+      if (isFolder) details.unshift(`${count} files`);
+      if (synced) details.push('auto-sync');
       const row = el('li');
       row.append(
         isFolder ? el('span', 'folder-icon') : cover(key),
-        info(isFolder ? key.slice(0, -1) : key, (isFolder ? `${count} files, ` : '') + formatSize(size)),
-        button('Remove', () => removeFiles(({ path }) => (isFolder ? path.startsWith(key) : path === key))),
+        info(isFolder ? key.slice(0, -1) : key, details.join(', ')),
+        button('Remove', () => removeGroup(key)),
       );
       $('list').append(row);
+    }
+  }
+
+  function removeGroup(key) {
+    folders = folders.filter(({ name }) => `${name}/` !== key);
+    removeFiles(({ path }) => (key.endsWith('/') ? path.startsWith(key) : path === key));
+    renderList();
+  }
+
+  // --- Folders that stay in sync ---
+
+  async function readFolder(folder, path) {
+    const result = [];
+    for await (const child of folder.values()) {
+      if (SKIP.test(child.name)) continue;
+      if (child.kind === 'directory') {
+        result.push(...await readFolder(child, `${path}${child.name}/`));
+        continue;
+      }
+      try {
+        result.push({ path: path + child.name, file: await child.getFile() });
+      } catch (error) {
+        // The file was deleted just now.
+      }
+    }
+    return result;
+  }
+
+  async function syncFolder(folder) {
+    const prefix = `${folder.name}/`;
+    const entries = await readFolder(folder, prefix);
+    if (!folders.includes(folder)) return; // Removed while reading.
+
+    const old = new Map([...shared.values()].map(({ path, file }) => [path, file]));
+    const paths = new Set(entries.map(({ path }) => path));
+    removeFiles(({ path }) => path.startsWith(prefix) && !paths.has(path));
+    const changed = entries.filter(({ path, file }) => {
+      const before = old.get(path);
+      return !before || before.size !== file.size || before.lastModified !== file.lastModified;
+    });
+    if (changed.length) addFiles(changed);
+  }
+
+  async function watchFolder(folder) {
+    folders = folders.filter(({ name }) => name !== folder.name).concat(folder);
+    renderList();
+    await syncFolder(folder);
+  }
+
+  async function syncLoop() {
+    const start = Date.now();
+    for (const folder of folders) {
+      try {
+        await syncFolder(folder);
+      } catch (error) {
+        $('status').textContent = `Could not read the folder: ${folder.name}`;
+      }
+    }
+    // Big folders take longer to read. Check them less often.
+    setTimeout(syncLoop, Math.max(SYNC_TIME, (Date.now() - start) * 10));
+  }
+
+  async function pickFolder() {
+    if (!window.showDirectoryPicker) {
+      $('folder').click();
+      return;
+    }
+    try {
+      await watchFolder(await window.showDirectoryPicker());
+      showMessage('');
+    } catch (error) {
+      if (error.name !== 'AbortError') showMessage('Could not read the folder.');
     }
   }
 
@@ -258,13 +337,19 @@
     event.preventDefault();
     $('drop').classList.remove('over');
     if (!connected) return;
-    // Get all entries now. They are gone after the first await.
-    const entries = [...event.dataTransfer.items]
+    // Get everything now. It is gone after the first await.
+    const dropped = [...event.dataTransfer.items]
       .filter((item) => item.kind === 'file')
-      .map((item) => item.webkitGetAsEntry())
-      .filter(Boolean);
+      .map((item) => ({
+        entry: item.webkitGetAsEntry(),
+        handle: item.getAsFileSystemHandle ? item.getAsFileSystemHandle().catch(() => null) : null,
+      }));
     try {
-      addFiles((await Promise.all(entries.map(readEntry))).flat());
+      for (const { entry, handle } of dropped) {
+        const folder = await handle;
+        if (folder && folder.kind === 'directory') await watchFolder(folder);
+        else if (entry) addFiles(await readEntry(entry));
+      }
       showMessage('');
     } catch (error) {
       showMessage('Could not read the dropped files.');
@@ -350,7 +435,7 @@
   };
   $('disconnect').onclick = () => fail('Disconnected.');
   $('pick-files').onclick = () => $('files').click();
-  $('pick-folder').onclick = () => $('folder').click();
+  $('pick-folder').onclick = pickFolder;
   $('files').onchange = onPick;
   $('folder').onchange = onPick;
 
@@ -365,6 +450,8 @@
   window.addEventListener('drop', onDrop);
   window.addEventListener('pagehide', () => { if (peer) peer.destroy(); });
   window.addEventListener('hashchange', connectFromUrl);
+
+  syncLoop();
 
   if (canConnect()) {
     connectFromUrl();
