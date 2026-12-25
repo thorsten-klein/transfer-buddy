@@ -462,10 +462,16 @@
   $('code').oninput = onCodeInput;
   $('scan').onclick = startCamera;
   $('stop').onclick = stopCamera;
-  $('back').onclick = () => {
-    // Opened in a new tab: the start page is still open in the old one.
+  const goHome = () => {
+    if (connected && !window.confirm('Go to the main page? This ends the connection.')) return;
+    // Opened in a new tab: the main page is still open in the old one.
     if (window.opener) window.close();
     else location.href = 'index.html';
+  };
+  $('back').onclick = goHome;
+  $('home').onclick = (event) => {
+    event.preventDefault();
+    goHome();
   };
   $('disconnect').onclick = () => fail('Disconnected.');
   $('pick-files').onclick = () => $('files').click();

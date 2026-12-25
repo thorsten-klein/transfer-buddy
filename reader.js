@@ -440,6 +440,12 @@
   $('connect-first').onclick = openModal;
   render();
   $('close').onclick = closeModal;
+  $('home').onclick = function () {
+    // Already here. A new load would cut the connections, so only leave the folders.
+    devices.forEach(function (device) { device.path = ''; });
+    render();
+    return false;
+  };
   $('scan').onclick = function () { openSender('scan'); };
   $('enter').onclick = function () { openSender('enter'); };
   window.addEventListener('pagehide', function () {

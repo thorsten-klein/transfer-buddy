@@ -129,6 +129,35 @@ def test_back_to_start_page(open_page):
     expect(sender.locator("#connect-first")).to_be_visible()
 
 
+def test_title_opens_main_page(open_page):
+    sender = open_page("/send.html")
+    sender.locator("#home").click()
+    expect(sender.locator("#connect-first")).to_be_visible()
+
+
+def test_title_asks_before_it_ends_a_connection(reader, open_page):
+    sender = pair(reader, open_page)
+    sender.once("dialog", lambda dialog: dialog.dismiss())
+    sender.locator("#home").click()
+    expect(sender.locator("#share")).to_be_visible()
+    expect(reader.locator(".device")).to_have_count(1)
+
+    sender.once("dialog", lambda dialog: dialog.accept())
+    sender.locator("#home").click()
+    expect(sender.locator("#connect-first")).to_be_visible()
+    expect(reader.locator("#empty")).to_be_visible(timeout=15000)
+
+
+def test_title_on_main_page_keeps_connections(reader, open_page, books):
+    sender = pair(reader, open_page)
+    sender.locator("#folder").set_input_files(books)
+    row(reader, "Books").get_by_role("button").click()
+    expect(reader.locator(".path")).to_be_visible()
+    reader.locator("#home").click()
+    expect(reader.locator(".path")).to_have_count(0)
+    expect(row(reader, "Books")).to_be_visible()
+
+
 def test_back_is_hidden_while_connected(reader, open_page):
     sender = pair(reader, open_page)
     expect(sender.locator("#back")).to_be_hidden()
