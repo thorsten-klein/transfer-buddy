@@ -83,7 +83,7 @@ function openSettings() {
   fact('WebRTC', canConnect() ? 'Yes' : 'No');
   fact('Browser', navigator.userAgent);
 
-  var reload = button('Force reload', function () {
+  var reload = button('Reload page', function () {
     reload.disabled = true;
     reload.textContent = 'Loading...';
     forceReload(function () {
@@ -93,10 +93,10 @@ function openSettings() {
   }, 'primary');
 
   box.appendChild(el('h2', '', 'Settings'));
-  box.appendChild(facts);
-  box.appendChild(el('p', 'hint', 'Force reload gets the newest version. It ends all connections.'));
   box.appendChild(reload);
+  box.appendChild(el('p', 'hint', 'Gets the newest version. This ends all connections.'));
   box.appendChild(button('Close', function () { document.body.removeChild(overlay); }));
+  box.appendChild(facts);
   overlay.appendChild(box);
   document.body.appendChild(overlay);
 }

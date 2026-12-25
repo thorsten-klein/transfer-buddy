@@ -263,7 +263,7 @@ def test_settings_show_connection_facts(open_page, local_url):
 
 
 @pytest.mark.parametrize("name", ["index.html", "send.html"])
-def test_force_reload_skips_the_cache(new_context, tmp_path, name):
+def test_reload_page_skips_the_cache(new_context, tmp_path, name):
     site = tmp_path / "site"
     shutil.copytree(ROOT, site, ignore=shutil.ignore_patterns(".*", "tests"))
 
@@ -283,5 +283,13 @@ def test_force_reload_skips_the_cache(new_context, tmp_path, name):
 
         page.locator("#settings").click()
         with page.expect_navigation():
-            page.get_by_role("button", name="Force reload").click()
+            page.get_by_role("button", name="Reload page").click()
         assert page.evaluate("isNew") is True
+
+
+@pytest.mark.parametrize("path", ["/", "/send.html"])
+def test_reload_button_needs_no_scrolling(open_page, path):
+    page = open_page(path)
+    page.set_viewport_size({"width": 340, "height": 400})
+    page.locator("#settings").click()
+    expect(page.get_by_role("button", name="Reload page")).to_be_in_viewport(ratio=1)
